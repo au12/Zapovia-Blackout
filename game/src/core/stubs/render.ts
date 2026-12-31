@@ -17,7 +17,7 @@ export function stubRender(canvas: HTMLCanvasElement): Module & RenderApi {
     if (!ch) return null;
     let k = skins.get(ch);
     if (!k) { k = RagdomSkin.create(ch, undefined, { parent: scene }); const m = new THREE.MeshLambertMaterial({ color }); for (const x of k.meshes) x.material = m; skins.set(ch, k); }
-    k.update?.(); return k;
+    return k;
   };
   const tip = document.createElement('div');
   tip.style.cssText = 'position:fixed;left:16px;bottom:14px;font:15px/1.5 system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre';

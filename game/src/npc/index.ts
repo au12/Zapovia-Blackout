@@ -1,7 +1,7 @@
 /** The neighbors of the landing and the officer. See town.ts (memory), tasks.ts (choices), body.ts (physics), officer.ts. */
 import { BoxGeometry, Mesh, MeshStandardMaterial } from 'three';
 import type { ActorId, BodyId, Ctx, FlatId, Interactable, Module, Mood, NpcApi, NpcId, Vec3 } from '../contract';
-import { DOORS, PANEL } from '../layout';
+import { DOORS, PANEL, ROOM } from '../layout';
 import type { HeroX } from '../hero';
 import type { SimX } from '../sim';
 import { BODY, NpcBody } from './body';
@@ -17,6 +17,7 @@ export interface NpcX extends NpcApi { list(): NpcViewX[]; /** for tests and the
 
 export function createNpc(): Module & NpcX {
   let c: Ctx, w: Town, cop: Officer, sim: SimX, phone: BodyId = -1, moods = new Map<NpcId, Mood>(), think = 0;
+  const outFor = new Map<NpcBody, number>();
   const off: (() => void)[] = [];
 
   /* ---- what the bus and the contacts report ---- */
@@ -71,6 +72,14 @@ export function createNpc(): Module & NpcX {
   }
 
   let heroIds: Set<number> | null = null, brakes = 0, resets = 0;
+  /** a get-up clip or a hard shove can carry somebody through a wall: put them back on the nearest free floor */
+  function keepIn(b: NpcBody, dt: number) {
+    const p = b.pos; if ((b === w.officer && p[2] > ROOM.maxZ - 0.6) || w.nav.isFree(p)) { outFor.delete(b); return; }
+    const s = w.nav.snap(p); if (flat2(s, p) < 0.45) { outFor.delete(b); return; }
+    const t = (outFor.get(b) ?? 0) + dt; outFor.set(b, t);
+    if (t < (b.mode === 'down' || b.mode === 'physical' ? 2 : 0.1) || flat2(s, c.hero.pelvis()) < 0.75) return;
+    outFor.delete(b); resets++; b.reset([s[0], 0, s[2]], b.heading);
+  }
   /** who touches him, and a last guard: next to a neighbor no part of him may fly */
   function touch() {
     const h = c.hero.character; if (!h) return;
@@ -125,7 +134,7 @@ export function createNpc(): Module & NpcX {
 
   function reset() {
     w.t = w.points = w.level = w.quiet = 0; w.police = 'none'; w.officerHere = false; w.dark.clear(); w.hands.clear(); w.homes.clear(); w.battery = 6;
-    w.sabotages = 0; w.litAt = w.lastFall = w.touched = -99; w.rescue = 0; w.toucher = 'hero'; w.push = null; w.clearTimers(); moods.clear(); think = 0; cop.reset();
+    w.sabotages = 0; w.litAt = w.lastFall = w.touched = -99; w.rescue = 0; w.toucher = 'hero'; w.push = null; w.clearTimers(); moods.clear(); outFor.clear(); think = 0; cop.reset();
     for (const m of w.minds) { m.clear(); m.body.reset(w.home(m), DOORS[m.p.flat].yaw); m.body.pinned = false; }
     w.officer.reset(PARK, 0);
     for (const f of REAL) c.world.setDoor(f, 0);
@@ -182,7 +191,7 @@ export function createNpc(): Module & NpcX {
         // nobody stands up through the hero; after a while she insists
         b.pinned = !b.steady && b.downFor < BODY.downTooLong && Math.min(b.far(c.hero.pelvis()), flat2(b.head, c.hero.pelvis()), flat2(b.chest, c.hero.pelvis())) < 0.62;
         if (b.downFor > BODY.downTooLong + 6 && !b.touchingHero && b.far(c.hero.pelvis()) > 1.2) { resets++; const s = w.nav.snap(b.pos); b.reset([s[0], 0, s[2]], b.heading); } // wedged in a corner
-        b.step(dt, w.keep(b, 0, !!m && m.squeeze > 0));
+        keepIn(b, dt); b.step(dt, w.keep(b, 0, !!m && m.squeeze > 0));
       }
       if (!w.officerHere) w.officer.step(dt, []);
       for (const m of w.minds) carry(m);

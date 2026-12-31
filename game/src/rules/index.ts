@@ -5,9 +5,9 @@ export const WIN_HOLD = 10, LOSE_HOLD = 3, CURTAIN = 4;
 const FLATS: FlatId[] = ['f11', 'f12', 'f13', 'f14', 'f16'];
 
 export function createRules(): Module & { progress(): number } {
-  let c: Ctx, lit = 0, grip = 0, held = false, curtain = 0, falls = 0, shocks = 0, broken = 0, result: Result | null = null;
+  let c: Ctx, lit = 0, grip = 0, held = false, curtain = 0, falls = 0, shocks = 0, broken = 0, blackouts = 0, lastDark = -9, result: Result | null = null;
   const dark = new Set<FlatId>();
-  const zero = () => { lit = grip = curtain = falls = shocks = broken = 0; held = false; result = null; dark.clear(); };
+  const zero = () => { lit = grip = curtain = falls = shocks = broken = blackouts = 0; lastDark = -9; held = false; result = null; dark.clear(); };
   const playing = () => c.state.phase === 'play';
   const setStage = (n: number) => {
     const s = Math.max(0, Math.min(3, n)) as Stage;
@@ -22,7 +22,7 @@ export function createRules(): Module & { progress(): number } {
     if (broken) charges.push(`Destruction of property, ${plural(broken, 'item')}`);
     if (!won) charges.push('Being held by an officer while still explaining');
     if (!charges.length) charges.push('None. The committee is suspicious.');
-    result = { won, time: c.state.time, measures: c.state.measures, blackouts: dark.size, falls, shocks, flatsLit, charges };
+    result = { won, time: c.state.time, measures: c.state.measures, blackouts, falls, shocks, flatsLit, charges };
     c.state.phase = won ? 'won' : 'lost'; curtain = CURTAIN;
     c.bus.emit('game:phase', { phase: c.state.phase });
   }
@@ -37,7 +37,7 @@ export function createRules(): Module & { progress(): number } {
       b.on('hero:fall', () => { if (playing()) falls++; });
       b.on('hero:shock', () => { if (playing()) shocks++; });
       b.on('prop:break', () => { if (playing()) broken++; });
-      b.on('flat:power', (e) => { if (playing() && !e.on && e.flat !== 'f12') dark.add(e.flat); });
+      b.on('flat:power', (e) => { if (!playing() || e.on || e.flat === 'f12') return; dark.add(e.flat); if (c.state.time - lastDark > 1) blackouts++; lastDark = c.state.time; /* the main takes all flats at once: one blackout */ });
       b.on('police', (e) => { held = e.state === 'holding'; if (!held) grip = 0; });
     },
     reset() { zero(); c.hero.setStage(0); },

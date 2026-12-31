@@ -1,1 +1,0 @@
-import{n}from"./index-Bn4b9cD0.js";var t=(t,e)=>n(`ui`);export{t as createUi};

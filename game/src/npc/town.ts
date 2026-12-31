@@ -141,6 +141,8 @@ export class Town {
       m.fear += w.fear * (mine ? 1 : 0.5) * (1.3 - m.p.bold); m.nosy = Math.min(100, m.nosy + w.nosy * (0.5 + m.p.nosy));
       noticed = true; if (culprit === 'hero') onHero = true;
     }
+    // a main trip darkens every flat inside one second: each owner is cross, the landing's patience pays once
+    if (i.kind === 'blackout' || i.kind === 'relight') { const k = `wave:${i.kind}`, same = this.t - (this.last.get(k) ?? -99) < 1; this.last.set(k, this.t); if (same) return; }
     if (noticed || i.kind === 'blackout') this.heat(w.heat * (onHero || w.heat < 0 ? 1 : i.kind === 'blackout' ? 0.6 : 0), this.reason(i));
   }
   private guess(m: Mind, i: Incident): ActorId | null {
