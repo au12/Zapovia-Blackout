@@ -43,7 +43,7 @@ export function createAudio(): Module {
     const { ac, s, live } = r, t = ac.currentTime + 0.004 + (o.delay ?? 0), dest = r.bus[o.bus ?? 'sounds'];
     if (o.who) for (const x of live) if (x.who === o.who && x.prio >= 0) cut(x);
     if (live.filter((x) => x.prio >= 0).length >= MAX - LOOPS) { const w = live.filter((x) => x.prio >= 0).reduce((a, b) => (b.prio < a.prio || (b.prio === a.prio && b.end < a.end) ? b : a)); if (w.prio > prio) return; cut(w); }
-    const pan = pos ? panner(ac, dest, pos) : null, out = s.gain(pan ?? dest, o.gain ?? 1), into = o.muffled ? s.filter(out, 'lowpass', 750) : out;
+    const pan = pos ? panner(ac, dest, pos) : null, out = s.gain(pan ?? dest, o.gain ?? 1), into = o.muffled ? s.filter(out, 'lowpass', 1900) : out;
     live.push({ out, pan, prio, who: o.who, full: o.gain ?? 1, end: t + SOUNDS[name](s, into, t, p) + 0.05 });
   }
   /** One recorded line. A new line cuts the same mouth's old one; other mouths drop back while somebody louder shouts. */
@@ -53,7 +53,7 @@ export function createAudio(): Module {
     if (!o.delay) { for (const x of live) if (x.who === who && x.prio >= 0) cut(x); hush(w, ac.currentTime); }
     const others = speaking(ac.currentTime).filter((x) => x.who !== w); let duck = 1;
     if (others.length && !o.from) { if ((clip.m === 'angry' || clip.m === 'scream')) { for (const x of live) if (x.who?.startsWith('say-') && x.who !== who && x.prio >= 0) x.out.gain.setTargetAtTime(x.full * 0.4, t, 0.07); } else duck = others.length > 1 ? 0.35 : 0.5; }
-    const dest = o.from ?? r.bus.voices, pan = pos && !o.from ? panner(ac, dest, pos) : null, full = loud * duck, out = s.gain(pan ?? dest, full), into = o.muffled ? s.filter(out, 'lowpass', 620, 0.8) : out;
+    const dest = o.from ?? r.bus.voices, pan = pos && !o.from ? panner(ac, dest, pos) : null, full = loud * duck, out = s.gain(pan ?? dest, full), into = o.muffled ? s.filter(out, 'lowpass', 1800, 0.6) : out;
     const d = start(ac, into, w, clip, t, o.bend); live.push({ out, pan, prio: o.prio ?? 8, who, full, end: t + d + 0.1 }); return d + (o.delay ?? 0);
   }
   /** Gennady's own noises: never over another within `sec` */
@@ -66,7 +66,7 @@ export function createAudio(): Module {
       const ac = new AudioContext({ latencyHint: 'interactive' }), s = new Synth(ac), m = master(ac); m.volume.gain.value = 0;
       const bus = { voices: s.gain(m.input), sounds: s.gain(m.input), music: s.gain(m.input) }, conv = ac.createConvolver(), echo = s.gain(conv, 0.3); conv.buffer = stairwell(ac); conv.connect(s.gain(m.input, 0.8)); bus.voices.connect(echo); bus.sounds.connect(s.gain(echo, 0.55));
       const radioPan = panner(ac, bus.music, doorAt('f12')), far = panner(ac, bus.sounds, [1.9, -3, 9]), motorPan = panner(ac, bus.sounds, [0, 0.3, 0]); far.rolloffFactor = 0;
-      const box = s.filter(s.filter(s.gain(radioPan, 1.5), 'lowpass', 3000), 'highpass', 280);
+      const box = s.filter(s.filter(s.gain(radioPan, 1.5), 'lowpass', 5200, 0.5), 'highpass', 170, 0.5);
       r = { ac, s, m, bus, echo, live: [], hums: new Map(FLATS.map((f, i) => [f, hum(s, panner(ac, bus.sounds, doorAt(f, 2.3)), (i - 2) * 7)])), siren: siren(s, far), cue: s.gain(bus.music, 0), radio: new Band(s, box), radioPan, motor: motor(s, motorPan), motorPan, room: room(s, bus.sounds), drone: drone(s, bus.music) };
       void cueFile?.then(async (f) => { if (f) { cueBuf = await ac.decodeAudioData(f); music(); } }).catch((e: unknown) => console.warn('title cue:', e)); cueFile = null;
       void decodeVoices(ac); tick = setInterval(music, 90); nudge.add(music);

@@ -257,6 +257,9 @@ if name=='gennady':
     j=garment('jacket',b,rig,[b,suit],hip-.01,skirt=.09,flare=.03,rings=3,off=.022,front=lambda z:.05+max(0,ch+.12-z)*.10,grow=.085,stiff=5,frames=26,neckcut=.0);zb=hip+.045
     for v in j.data.vertices: # the tool belt gathers it
         if abs(v.co.x)<.235 and abs(v.co.z-zb)<.08:k=math.exp(-((v.co.z-zb)/.03)**2)*.06;v.co.x*=1-k;v.co.y*=1-k
+    bm=bmesh.new();bm.from_mesh(j.data);sm=[v for v in bm.verts if v.co.y>0 and abs(v.co.x)<.15 and ch-.075<v.co.z<ch+.10] # flat enough to read the stencil
+    for _ in range(18):bmesh.ops.smooth_vert(bm,verts=sm,factor=.5,use_axis_x=True,use_axis_y=True,use_axis_z=True)
+    bm.to_mesh(j.data);bm.free()
     folds(j,rig);bind(j,b,rig);cyl(j);put('jacket',j,neckcollar([b],b,rig,'jacket',34))
     bpy.context.view_layer.objects.active=suit;m=suit.modifiers.new('u','SUBSURF');m.levels=1;bpy.ops.object.modifier_move_to_index(modifier='u',index=0);bpy.ops.object.modifier_apply(modifier='u')
     folds(suit,rig,1.,True)

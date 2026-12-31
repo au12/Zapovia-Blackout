@@ -62,13 +62,10 @@ export function firstPerson(body: HeroBody): FirstPerson {
   /** which triangles stay */
   function keep(mesh: THREE.SkinnedMesh, all: THREE.BufferGeometry, geo: THREE.BufferGeometry): void {
     const skin = /^(base|skin)/.test(mesh.name), fade = new Float32Array(all.attributes.position!.count);
-    const p = all.attributes.position!, si = all.attributes.skinIndex!, sw = all.attributes.skinWeight!, nor = all.attributes.normal, ok = new Uint8Array(p.count);
+    const p = all.attributes.position!, si = all.attributes.skinIndex!, sw = all.attributes.skinWeight!, ok = new Uint8Array(p.count);
     for (let v = 0; v < p.count; v++) {
       const w = [0, 0, 0, 0]; for (let k = 0; k < 4; k++) w[kind[si.getComponent(v, k)] ?? 0]! += sw.getComponent(v, k);
       const y = p.getY(v), sum = w[0]! + w[1]! + w[2]! + w[3]! || 1, arm = w[1]! / sum;
-      if (arm > 0.5 && nor && /jacket/.test(mesh.name)) { // the jacket is one closed skin with a lining: the lining only gets in the way here
-        A.fromBufferAttribute(p, v); const q = limb[A.x >= 0 ? 0 : 1]!, t = along(A); B.copy(q.d).multiplyScalar(t).add(q.a); A.sub(B); B.fromBufferAttribute(nor, v); if (A.dot(B) < -0.2 * A.length()) { ok[v] = 0; continue; }
-      }
       fade[v] = p.getX(v) >= 0 ? arm : -arm;
       ok[v] = arm > 0.5 ? (skin && along(A.fromBufferAttribute(p, v)) < cuff[A.x >= 0 ? 0 : 1]! - 0.1 ? 0 : 1) : w[3]! / sum > 0.4 ? 0 : w[2]! / sum > 0.5 || (!skin && y < neck - FP.trunk) ? 1 : 0;
     }

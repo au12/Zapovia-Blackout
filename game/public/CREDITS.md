@@ -42,11 +42,10 @@ Built with `tools/art/people` (Blender, MPFB used as a tool only; no MPFB code i
 
 ## Voices (public/audio)
 
-The language is invented: made-up words, no real sentences. Made offline with synthetic voices, then reshaped in pitch, length and roughness by our own script. No Piper code or model is part of the game, only finished audio.
+**All voices are computer-generated.** The language is invented: made-up words, no real sentences, no real person's voice copied. The game contains only finished audio, no speech model.
 
-- Piper voice models (rhasspy/piper-voices on Hugging Face), each trained on a CC0 recording set from OHF-Voice/voice-datasets: `lili` (Valya, Olga, the dispatcher), `denis` (Tikhon), `darkman` (Gennady), `dimitar` (the officer), `dmitri` (the Professor)
-- The model cards say `lili` and `dmitri` were fine-tuned from a base voice trained on Hi-Fi TTS reader 92 (Cori Samuel; dataset by Bakhturina, Lavrukhin, Ginsburg and Zhang, arXiv 2104.01497, CC BY 4.0), and `denis`, `darkman` and `dimitar` from a CC0 Flemish voice (rdh)
-- WORLD vocoder through pyworld, MIT (tool only)
+- Speech model: Supertonic 3 by Supertone Inc. (https://huggingface.co/Supertone/supertonic-3), license OpenRAIL-M, using its own preset voices: F5 Valya, M5 Tikhon, F1 Olga, M2 the officer, M4 the Professor, F4 the dispatcher, M3 Gennady. The license's use restrictions (its Attachment A) also apply to the generated audio.
+- Pitch, length, tone and level were then adjusted with our own scripts and Praat through parselmouth (GPL, used as a tool only, no part of it is in the game)
 
 ## Sound and music
 

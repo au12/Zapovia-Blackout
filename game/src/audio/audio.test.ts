@@ -6,7 +6,7 @@ const dir = new URL('../../public/audio/', import.meta.url), book = JSON.parse(r
 describe('recorded voices', () => {
   it('has a file and enough clips for every mouth', () => {
     let size = 0; for (const [w, clips] of Object.entries(book)) { const f = new URL(`${w}.mp3`, dir); expect(existsSync(f)).toBe(true); size += statSync(f).size; expect(clips.length).toBeGreaterThanOrEqual(7); }
-    expect(Object.keys(book).length).toBe(7); expect(size).toBeLessThan(4e6);
+    expect(Object.keys(book).length).toBe(7); expect(size).toBeLessThan(10e6);
   });
   it('clips do not overlap and carry a mouth curve of their own length', () => {
     for (const clips of Object.values(book)) clips.forEach((c, i) => { expect(Math.abs(c.e.length / 25 - c.d)).toBeLessThan(0.05); if (i) expect(c.t).toBeGreaterThan(clips[i - 1]!.t + clips[i - 1]!.d + 0.1); });
