@@ -30,12 +30,12 @@ export const CSS = `
 .zb-say small{display:block;font:700 12px/1.3 var(--form);letter-spacing:.08em;text-transform:uppercase;color:#cbbf9f}
 .zb-say b{display:block;font:700 28px/1.15 var(--form)}.zb-say.heard b{font-size:34px;color:#f1cf6b;font-style:italic}
 .zb-say p{margin:5px 0 0;font:16px/1.3 var(--form);color:#f5eed9}.zb-say p u{text-decoration:none;color:#cbbf9f}
-.zb-up{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);text-align:center;font:700 24px/1.3 var(--type)}
+.zb-up{position:absolute;left:50%;top:26%;transform:translate(-50%,-50%);text-align:center;font:700 24px/1.3 var(--type)}
 .zb-up kbd{display:inline-block;border:2px solid var(--ink);padding:1px 12px;background:#f5eed9;font:inherit}.zb-up kbd.now{background:#e8b93c}
 .zb-refuse{position:absolute;left:18px;top:122px;transform:rotate(-1.2deg);width:min(330px,38vw);border-top:7px solid var(--red)}
 .zb-refuse b{display:block;font:700 21px/1.2 var(--type);color:var(--red);margin:2px 0}
 .zb-alert{position:absolute;left:50%;top:22%;transform:translateX(-50%);background:var(--red);color:#fff6e4;border:0;padding:8px 22px;text-align:center;font:700 26px/1.2 var(--form)}
-.zb-alert small{display:block;font-size:16px;font-weight:400}.zb-alert .zb-bar{border-color:#fff6e4}.zb-alert .zb-bar span{background:#fff6e4}
+.zb-alert.good{background:var(--green)}.zb-alert small{display:block;font-size:16px;font-weight:400}.zb-alert .zb-bar{border-color:#fff6e4}.zb-alert .zb-bar span{background:#fff6e4}
 .zb-phone{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#1a1712;color:#f5eed9;font:700 14px/1.6 var(--type);padding:0 10px}
 #ui>.zb-screen{position:absolute;inset:0;overflow:auto;display:grid;padding:20px;box-sizing:border-box;background:rgba(20,18,15,.62)}
 .zb-form{margin:auto;width:min(860px,100%);box-sizing:border-box;background:var(--paper);border:1px solid var(--soft);padding:22px 28px 16px;box-shadow:5px 6px 0 rgba(0,0,0,.5);position:relative}
@@ -60,6 +60,13 @@ export const CSS = `
 .zb-calm .zb-stamp{animation:none}.zb-calm .zb-key{transition:none}
 @media(min-height:950px) and (min-width:1600px){#ui .zb-hud{zoom:1.3}#ui>.zb-screen{zoom:1.25}}
 @media(max-width:900px){.zb-meters{gap:6px}.zb-volts{width:150px}.zb-anger{width:130px}}
+@media(max-height:640px){
+.zb-alert{top:10px;font-size:20px;padding:5px 14px;max-width:300px}.zb-alert small{font-size:14px}
+.zb-slip{padding:5px 9px}.zb-job{left:10px;top:10px;width:270px}.zb-job b{font-size:16px}.zb-job i{font-size:13px}
+.zb-meters{right:10px;top:10px;gap:6px}.zb-volts{width:146px}.zb-volts b{font-size:20px}.zb-anger{width:112px}.zb-steps{height:20px}.zb-anger b{font-size:13px}
+.zb-keys{left:10px;bottom:10px;gap:4px}.zb-key{font-size:13px;padding:2px 7px 2px 3px}.zb-refuse{left:11px;top:92px;width:270px}.zb-refuse b{font-size:17px}
+.zb-say{left:61%;max-width:48vw;bottom:8px;padding:4px 14px 6px}.zb-say b{font-size:21px}.zb-say.heard b{font-size:24px}.zb-say p{font-size:15px;margin-top:2px}
+}
 @media(max-height:520px){
 .zb-slip{padding:4px 8px}.zb-job{left:8px;top:8px;width:32vw}.zb-job b{font-size:14px}.zb-job i{display:none}.zb-meters{right:8px;top:8px}.zb-volts{width:140px}.zb-volts b{font-size:19px}.zb-anger{width:120px}.zb-steps{height:19px}.zb-anger b{font-size:13px}
 .zb-keys{left:8px;bottom:92px;gap:3px}.zb-key{font-size:13px;padding:1px 6px 1px 2px}.zb-say{bottom:8px;padding:4px 14px 6px;max-width:48vw}.zb-say b{font-size:20px}.zb-say.heard b{font-size:23px}.zb-say p{font-size:15px;margin-top:2px}

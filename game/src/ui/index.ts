@@ -4,6 +4,8 @@ import type { GameActions } from '../core/game';
 import { project } from '../core/lens';
 import { downloadReport, VERSION } from '../core/report';
 import type { HeroX } from '../hero';
+import type { WorldX } from '../world';
+import type { CircuitX } from '../circuit';
 import { chargeSheet } from '../story/charges';
 import { CSS } from './style';
 
@@ -49,7 +51,7 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
   const html = (e: HTMLElement, s: string) => { if (cache.get(e) !== s) { cache.set(e, s); e.innerHTML = s; } };
   const show = (e: HTMLElement, on: boolean) => { if (e.hidden === on) e.hidden = !on; };
 
-  let settingsOpen = false, saved = '', sayT = 0, refuseT = 0, steps = 0, grabs = 0, lit = 0, wasLit = false, holdT = -1, result: Result | null = null;
+  let settingsOpen = false, saved = '', sayT = 0, refuseT = 0, steps = 0, grabs = 0, lit = 0, wasLit = false, holdT = -1, viewT = -1, result: Result | null = null;
   const open = new Set<string>(), used = new Set<string>();
   const use = (k: string) => { if (used.has(k)) return; used.add(k); const n = keys[k]!; n.classList.add('done'); setTimeout(() => { if (used.has(k)) n.hidden = true; }, 900); };
 
@@ -63,7 +65,11 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
       if (!open.has('main')) return m < 4 ? ['Main tripped. Get rated for 400 V', 'The main cover needs four measures.'] : ['Open the main cover', 'Everyone is waiting. In the dark.'];
       return ['Reset the main switch', 'Drag it fully down, then up.'];
     }
-    return wasLit ? ['Flat 12 is dark again', 'Check its wire, its breaker, then the main.'] : ['Reconnect flat 12', 'Its neutral wire is loose. Hold it on a stud.'];
+    const p12 = (c.world as WorldX).panel, w12 = p12?.ends?.get('wire-n12');
+    if (w12?.clamped && w12.at === 'stud-n12' && !p12.taped.has('stud-n12')) return ['That stud is burnt', 'The wire only glows. Hold tape on it (west table), or pull it off and use another stud.'];
+    const sw = (c.circuit as CircuitX).switchState('main');
+    if (sw !== 'on') return open.has('main') ? ['Reset the main switch', 'Drag it fully down, then up.'] : m < 4 ? ['Main is off. Get rated for 400 V', 'The main cover needs four measures.'] : ['Open the main cover', 'The main switch is behind it.'];
+    return wasLit ? ['Flat 12 is dark again', 'Check its wire, its breaker, then the main.'] : ['Reconnect flat 12', 'Blue wire, middle column. Hold it on a stud.'];
   }
   function settingsHtml(): string {
     const s = c.settings, opt = (v: string) => `<option value="${v}"${s.quality === v ? ' selected' : ''}>${v[0]!.toUpperCase()}${v.slice(1)}</option>`;
@@ -110,10 +116,10 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
     show(e, !!at); if (!t || !at) return;
     const x = ((at[0] + 1) / 2) * w, y = ((1 - at[1]) / 2) * h;
     e.style.transform = `translate(${x}px,${y}px)`; e.classList.toggle('ready', t.ready); e.classList.toggle('flip', x > w * 0.72);
-    html(e.lastElementChild as HTMLElement, esc(t.ready ? `${t.label}: release to grip` : t.label));
+    html(e.lastElementChild as HTMLElement, esc(t.ready ? `${t.label}: got it` : t.far ? `${t.label}: step closer` : t.label));
   }
   const clean = () => {
-    sayT = refuseT = steps = grabs = lit = 0; wasLit = false; holdT = -1; result = null; saved = ''; open.clear(); used.clear();
+    sayT = refuseT = steps = grabs = lit = 0; wasLit = false; holdT = viewT = -1; result = null; saved = ''; open.clear(); used.clear();
     hud.querySelectorAll<HTMLElement>('.zb-key').forEach((k) => { k.hidden = false; k.classList.remove('done'); });
     for (const n of ['say', 'refuse', 'alert', 'up', 'markL', 'markR']) show(E[n]!, false);
   };
@@ -183,12 +189,15 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
       show(E.dot!, playing); E.dot!.style.transform = `translate(${((c.input.aim[0] + 1) / 2) * w}px,${((1 - c.input.aim[1]) / 2) * h}px)`;
       const has = [hero.held('L'), hero.held('R')];
       for (const [k, on] of [['drop', !!(has[0] || has[1])], ['drink', has.some((i) => i === 'bottle' || i === 'glass' || i === 'tea')]] as const) if (!used.has(k)) show(keys[k]!, on);
+      // the lesser keys take their turn, so the list never covers the floor he walks on
+      const time = c.state.time; if (!used.has('bow')) show(keys.bow!, time > 20 && time < 45);
+      if (!used.has('view')) { if (open.has('door') && viewT < 0) viewT = time; show(keys.view!, viewT >= 0 && time - viewT < 25); }
       mark('L', w, h); mark('R', w, h); show(E.phone!, c.state.cut === 'phone');
       const down = playing && c.hero.fallen; show(E.up!, down);
       if (down) { const n = hero.rise?.done ?? 0; html(E.up!, `<span class="zb-cap">Get up</span><br><kbd${n % 2 ? '' : ' class="now"'}>A</kbd>, then <kbd${n % 2 ? ' class="now"' : ''}>D</kbd>${hero.rise ? ` <small>${Math.min(n, hero.rise.need)}/${hero.rise.need}</small>` : ''}`); }
       show(E.refuse!, playing && refuseT > 0); show(E.say!, sayT > 0 && (playing || c.state.phase === 'won' || c.state.phase === 'lost'));
       const end = c.state.phase === 'won' ? 'Flat 12 has light!<small>The committee is on its way.</small>' : c.state.phase === 'lost' ? 'Held for questioning<small>He is still explaining.</small>' : '';
-      show(E.alert!, !!end || holdT >= 0); if (end) html(E.alert!, end); else if (holdT >= 0) html(E.alert!, `He has you! Walk away!<small>Three seconds and it is over</small><div class="zb-bar"><span style="width:${Math.min(100, Math.round(holdT * 20) / 0.6)}%"></span></div>`);
+      show(E.alert!, !!end || holdT >= 0); E.alert!.classList.toggle('good', c.state.phase === 'won'); if (end) html(E.alert!, end); else if (holdT >= 0) html(E.alert!, `He has you! Walk away!<small>Three seconds and it is over</small><div class="zb-bar"><span style="width:${Math.min(100, Math.round(holdT * 20) / 0.6)}%"></span></div>`);
     },
     dispose() { off.forEach((f) => f()); style.remove(); hud.remove(); screen.remove(); },
   };

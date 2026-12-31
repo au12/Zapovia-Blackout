@@ -33,8 +33,8 @@ export const PROPS: PropDef[] = [
   { id: 'radio', label: 'Radio', shape: { box: [0.12, 0.075, 0.045] }, pos: [3.18, 1.12, -2.12], mass: 1.2, color: 0x7a4a2a, owner: 'f12', breaks: 5 },
   { id: 'sausage', label: 'Sausage', shape: { capsule: [0.12, 0.022] }, pos: [2.93, 1.065, -2.1], rot: lie('x'), mass: 0.35, color: 0x8c3b2e, owner: 'f12', ohms: 1500, span: true },
   // east table
-  { id: 'bottle', label: 'Regulation bottle', shape: { cylinder: [0.13, 0.036] }, pos: [3.08, TOP + 0.132, -0.62], mass: 0.7, color: 0xa8c8c0, breaks: 4.5, needed: true, grip: [0, 0.03, 0] },
-  { id: 'glass', label: 'Glass', shape: { cylinder: [0.045, 0.034] }, pos: [3.08, TOP + 0.047, -0.88], mass: 0.2, color: 0xcfe0e4, breaks: 0.75, needed: true },
+  { id: 'bottle', label: 'Regulation bottle', shape: { cylinder: [0.13, 0.036] }, pos: [3.06, TOP + 0.132, -0.52], mass: 0.7, color: 0xa8c8c0, breaks: 9, needed: true, grip: [0, 0.03, 0] },
+  { id: 'glass', label: 'Glass', shape: { cylinder: [0.045, 0.034] }, pos: [3.06, TOP + 0.047, -0.98], mass: 0.2, color: 0xcfe0e4, breaks: 1.15, needed: true },
   { id: 'plate', label: 'Plate', shape: { cylinder: [0.012, 0.11] }, pos: [3.24, TOP + 0.014, -1.14], mass: 0.4, color: 0xe6e0d2, owner: 'f12', breaks: 1.1 },
   { id: 'tea', label: 'Tea', shape: { cylinder: [0.05, 0.038] }, pos: [3.08, TOP + 0.052, -1.4], mass: 0.35, color: 0x9a4d1c, owner: 'f11', breaks: 1.3 },
   // floor

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const loader = new THREE.TextureLoader(), textures = new Map<string, THREE.Texture>(), made = new Map<string, THREE.Material>();
 function tex(file: string, color = false): THREE.Texture {
   let t = textures.get(file);
-  if (!t) { t = loader.load(`./textures/${file}.webp`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; textures.set(file, t); }
+  if (!t) { t = loader.load(`./textures/${file}.webp`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (color) t.colorSpace = THREE.SRGBColorSpace; textures.set(file, t); }
   return t;
 }
 interface Def { color: number; rough: number; metal?: number; map?: string; normal?: boolean; arm?: boolean; glass?: number; coat?: number }
@@ -42,17 +42,44 @@ export function material(name: string): THREE.Material {
   m.name = name; made.set(name, m); return m;
 }
 
+/** What the batch needs to know about a named material: which mesh it goes in, and its look per vertex. */
+export function surface(name: string): { bucket: string; color: THREE.Color; rough: number; metal: number } {
+  const old = looks.get(name); if (old) return old;
+  const [base, tint] = name.split(':') as [string, string?], d = DEFS[base] ?? DEFS.plastic!;
+  const s = { bucket: d.glass ? 'glass' : d.map ?? 'plain', color: new THREE.Color(tint ?? d.color), rough: d.rough, metal: d.metal ?? 0 }; looks.set(name, s); return s;
+}
+const looks = new Map<string, ReturnType<typeof surface>>();
+export const isNamed = (name: string) => name.split(':')[0]! in DEFS;
+
+/** Tiling noise, baked once: red = four octaves, green = one. Reading it is far cheaper than computing it per pixel. */
+let noise: THREE.DataTexture | null = null;
+function noiseTex(): THREE.DataTexture {
+  if (noise) return noise; const N = 512, L = 32, out = new Uint8Array(N * N * 4), fr = (x: number) => x - Math.floor(x), sum = new Float32Array(N * N), one = new Float32Array(N * N);
+  for (const [m, amp, off] of [[1, 0.5, 0], [2, 0.27, 7], [4, 0.15, 3], [9, 0.08, 0]] as const) {
+    const n = L * m, h = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let a = fr((x + off + 0.5) * 123.34), b = fr((y + off + 0.5) * 456.21); const d = a * (a + 45.32) + b * (b + 45.32); a += d; b += d; h[y * n + x] = fr(a * b); }
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const u = (x / N) * n, v = (y / N) * n, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b), i1 = (i + 1) % n, j1 = (j + 1) % n;
+      const top = h[j * n + i]! * (1 - s) + h[j * n + i1]! * s, low = h[j1 * n + i]! * (1 - s) + h[j1 * n + i1]! * s, k = top * (1 - t) + low * t; sum[y * N + x]! += k * amp; if (m === 1) one[y * N + x] = k;
+    }
+  }
+  for (let i = 0; i < N * N; i++) { out[i * 4] = Math.round(sum[i]! * 255); out[i * 4 + 1] = Math.round(one[i]! * 255); out[i * 4 + 3] = 255; }
+  noise = new THREE.DataTexture(out, N, N); noise.wrapS = noise.wrapT = THREE.RepeatWrapping; noise.magFilter = THREE.LinearFilter; noise.minFilter = THREE.LinearMipmapLinearFilter; noise.generateMipmaps = true; noise.needsUpdate = true; return noise;
+}
+/** The bare bulb's soft light on walls and ceiling: position, and strength in `value.w`. Part of the walls' own shader, so it costs no lamp. */
+export const bulbGlow = { value: new THREE.Vector4(0, 2, 0, 0) }; const bulbColor = { value: new THREE.Color(0xffc48a) };
+
 /** Wall and floor version of a material: world-space dirt, damp and chipped paint, so tiling never shows. */
 export function grimy(name: string, dirt = 1, chips = 0): THREE.MeshStandardMaterial {
   const key = `grimy:${name}:${dirt}:${chips}`, old = made.get(key); if (old) return old as THREE.MeshStandardMaterial;
   const m = (material(name) as THREE.MeshStandardMaterial).clone(); m.name = key;
   m.onBeforeCompile = (s) => {
+    s.uniforms.tNoise = { value: noiseTex() }; s.uniforms.uBulb = bulbGlow; s.uniforms.uBulbC = bulbColor;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGw = (modelMatrix * vec4(position, 1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vGw; float gChip = 0.;
-float gh(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(gh(i),gh(i+vec2(1,0)),f.x),mix(gh(i+vec2(0,1)),gh(i+vec2(1,1)),f.x),f.y);}
-float gf(vec2 p){return gn(p)*.5+gn(p*2.1+7.)*.27+gn(p*4.3+3.)*.15+gn(p*9.1)*.08;}`)
+uniform sampler2D tNoise; uniform vec4 uBulb; uniform vec3 uBulbC;
+float gn(vec2 p){return texture2D(tNoise, p/32.).g;}
+float gf(vec2 p){return texture2D(tNoise, p/32.).r;}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
 { bool fl = ${name === 'terrazzo' ? 'true' : 'false'}; vec2 q = fl ? vGw.xz : vec2(vGw.x + vGw.z * 1.37, vGw.y);
   float big = gf(q * 1.3 + 2.), fine = gf(q * 6. + 11.), drip = gf(vec2(q.x * 7., q.y * .7));
@@ -60,9 +87,11 @@ float gf(vec2 p){return gn(p)*.5+gn(p*2.1+7.)*.27+gn(p*4.3+3.)*.15+gn(p*9.1)*.08
   if (!fl) { d += smoothstep(.35, .0, vGw.y + (fine - .5) * .3) * .55; d += smoothstep(.5, .75, drip) * .35 * smoothstep(1.2, 2.8, vGw.y); }
   else { float ex = max(abs(vGw.x) / 3.5, abs(vGw.z) / 2.3); d += smoothstep(.78, 1.02, ex + (big - .5) * .3) * .6; }
   diffuseColor.rgb *= mix(vec3(1.), vec3(.32, .27, .2), clamp(d * ${dirt.toFixed(2)}, 0., .85));
-  gChip = ${chips.toFixed(2)} * smoothstep(.7, .72, gf(q * 2.6 + 31.) + (gn(q * 23.) - .5) * .08);
+  gChip = ${chips.toFixed(2)} * smoothstep(.712, .732, gf(q * 2.6 + 31.) + (gn(q * 23.) - .5) * .08);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24, .23, .19) * (.7 + fine * .6), gChip); }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .95, gChip);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .95, gChip);')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{ vec3 L = uBulb.xyz - vGw; float d = length(L), k = 1. - pow(d / 6., 4.); k = max(k, 0.); reflectedLight.directDiffuse += uBulbC * uBulb.w * k * k / max(pow(d, 1.4), .01) * max(dot(L / d, inverseTransformDirection(normal, viewMatrix)), 0.) * BRDF_Lambert(diffuseColor.rgb); }`);
   };
   m.customProgramCacheKey = () => key; made.set(key, m); return m;
 }

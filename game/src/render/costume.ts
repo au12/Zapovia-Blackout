@@ -4,7 +4,7 @@ import type { RagdomSkin } from 'ragdom/three';
 import type { ActorId } from '../contract';
 
 /** Clothes and hats made in code. Everything is modeled in the rest pose (facing +Z, feet at 0) and follows one bone, or is skinned. */
-export interface Kit { root: THREE.Group; /** true while the camera is on his collar */ bodycam(on: boolean): void; headgear: THREE.Object3D[]; frame(): void; dispose(): void }
+export interface Kit { root: THREE.Group; /** true while the camera is on his collar */ bodycam(on: boolean): void; headgear: THREE.Object3D[]; /** hats and buttons, each on one bone, for the shadow */ rigid: { geo: THREE.BufferGeometry; bone: number }[]; frame(): void; dispose(): void }
 
 const std = (color: number, roughness = 0.8, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, ...extra });
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -59,7 +59,7 @@ const LOOK: Record<ActorId, [RegExp, number, number][]> = {
 
 export function dress(id: ActorId, skin: RagdomSkin, body: THREE.SkinnedMesh): Kit {
   const lens: { mesh: THREE.Mesh; all: THREE.BufferGeometry; cut: THREE.BufferGeometry }[] = [];
-  const root = new THREE.Group(), headgear: THREE.Object3D[] = [], made: THREE.Material[] = [], geos: THREE.BufferGeometry[] = [], follow: { o: THREE.Object3D; bone: THREE.Bone; inv: THREE.Matrix4 }[] = [];
+  const root = new THREE.Group(), headgear: THREE.Object3D[] = [], made: THREE.Material[] = [], rigid: Kit['rigid'] = [], geos: THREE.BufferGeometry[] = [], follow: { o: THREE.Object3D; bone: THREE.Bone; inv: THREE.Matrix4 }[] = [];
   root.name = `costume:${id}`;
   const names = skin.bones.map((b) => b.name), bi = (n: string) => names.indexOf(n);
   const rest = (n: string) => new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(skin.fit.fitWorld, bi(n) * 16));
@@ -75,7 +75,7 @@ export function dress(id: ActorId, skin: RagdomSkin, body: THREE.SkinnedMesh): K
   const on = (bone: string, ...parts: THREE.Mesh[]) => {
     const g = new THREE.Group(); g.matrixAutoUpdate = false; const by = new Map<THREE.Material, THREE.BufferGeometry[]>();
     for (const p of parts) { p.updateMatrix(); const k = p.material as THREE.Material; by.set(k, [...(by.get(k) ?? []), p.geometry.applyMatrix4(p.matrix)]); }
-    for (const [m, list] of by) { const one = mergeGeometries(list), o = new THREE.Mesh(one, m); o.castShadow = o.receiveShadow = true; g.add(o); geos.push(one, ...list); made.push(m); }
+    for (const [m, list] of by) { const one = mergeGeometries(list), o = new THREE.Mesh(one, m); o.castShadow = o.receiveShadow = true; g.add(o); rigid.push({ geo: one, bone: bi(bone) }); geos.push(one, ...list); made.push(m); }
     root.add(g); follow.push({ o: g, bone: skin.bones[bi(bone)]!, inv: new THREE.Matrix4().fromArray(skin.fit.fitInverse, bi(bone) * 16) }); return g;
   };
   const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); return o; };
@@ -194,7 +194,7 @@ export function dress(id: ActorId, skin: RagdomSkin, body: THREE.SkinnedMesh): K
   }
 
   return {
-    root, headgear,
+    root, headgear, rigid,
     bodycam(on) { for (const l of lens) l.mesh.geometry = on ? l.cut : l.all; },
     frame() { for (const f of follow) { f.o.matrix.multiplyMatrices(f.bone.matrixWorld, f.inv); f.o.matrixWorldNeedsUpdate = true; } },
     dispose() { root.removeFromParent(); for (const g of geos) g.dispose(); for (const m of new Set(made)) m.dispose(); },

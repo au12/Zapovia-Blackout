@@ -27,7 +27,7 @@ export class Nav {
     }
   }
   private solid(sim: SimX, x: number, z: number): boolean {
-    for (const y of [0.3, 0.75, 1.2]) for (const b of sim.overlapSphere([x, y, z], 0.2)) {
+    for (const y of [0.3, 0.75, 1.2]) for (const b of sim.overlapSphere([x, y, z], 0.28)) {
       const t = sim.tag(b);
       if (/floor|ground|ceiling|door|gate|rail/.test(t) || t.includes(':')) continue;
       const m = sim.mass(b);

@@ -35,8 +35,13 @@ export const TUNE = {
     /** sober: a shout throws the hand this fast, m/s */
     flinch: 11,
     loseDist: 0.35,
+    /** Grabbing is meant to be easy; walking is the hard part.
+     *  stick: the cursor finds a loose thing from this far off; keep: and stays on it until this much further.
+     *  dock: this close to it the drink leaves his hand alone; autoCatch, autoAfter: near enough for this long and the fingers close by themselves.
+     *  steady: help while he works with his hands; keepHold: a tap this soon after a grip does not open the hand */
+    stick: 0.22, keep: 1.35, dock: 0.32, autoCatch: 0.2, autoAfter: 0.14, steady: 0.97, keepHold: 0.7, far: 1.7,
   },
-  mouth: { catch: 0.24, near: 0.26, sip: 0.5, forward: 0.13, down: 0.05, view: 0.8 /* aim.y in bodycam that means "my face" */ },
+  mouth: { catch: 0.42, near: 0.3, sip: 0.4, forward: 0.13, down: 0.05, view: 0.8 /* aim.y in bodycam that means "my face" */ },
   bow: { after: 0.35, sec: 0.9, every: 4 },
   rise: { presses: [2, 2, 2, 2], time: 1.0, bothHeld: 0.3, tries: 3, giveUp: 14, rescueLift: 260 },
 };

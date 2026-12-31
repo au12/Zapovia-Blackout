@@ -14,7 +14,7 @@ export const LENS = {
   third: {
     fov: 45 /* vertical, degrees */, back: 3.1, up: 2.0, lookUp: 0.95, pan: 0.35,
     /** at the panel: beside him, looking past his shoulder at the terminals */
-    panelBack: 1.85, panelSide: 1.6, panelUp: 1.95, panelNear: 1.0, panelFar: 1.7,
+    panelBack: 1.3, panelSide: 1.8, panelUp: 1.95, panelNear: 1.0, panelFar: 1.7,
   },
   bodycam: {
     halfDiagonal: 80 * D, forward: 0.17, up: 0.08, roll: 0.3, rollMax: 12 * D, follow: 9,
@@ -112,7 +112,8 @@ export function stepLens(c: Ctx, dt: number): void {
     p[0] = mix(p[0], hd[0], lie); p[2] = mix(p[2], hd[2], lie);
     r.focus[0] += (p[0] - r.focus[0]) * k(4); r.focus[1] += (fy - r.focus[1]) * k(3); r.focus[2] += (p[2] - r.focus[2]) * k(4);
     // stand on the side that leaves the panel open: he must not be between the lens and the terminals
-    const off = p[0] - PANEL.pos[0];
+    // the flats' studs sit left of center and the main switch right of it, so the middle moves with the work
+    const it = c.world?.interactables, off = p[0] - PANEL.pos[0] - (it?.has('lever-main') ? 0.2 : it?.has('stud-n12') ? -0.16 : 0);
     const want = off > 0.12 ? -1 : off < -0.12 ? 1 : Math.sign(r.side) || 1;
     r.side += (want - r.side) * k(2.5);
     r.pan += (ax * L.pan - r.pan) * k(2); r.panY += (ay * 0.18 - r.panY) * k(2);

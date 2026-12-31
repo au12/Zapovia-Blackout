@@ -60,6 +60,8 @@ export class NpcBody {
   get steady(): boolean { return this.mode === 'walking'; }
   get heading(): number { return this.steady ? this.walker.loco.heading : this.face; }
   gesture(g: Gesture): void { this.gestures.want = g; }
+  /** asked to stand */
+  get idle(): boolean { return this.want.speed === 0; }
 
   /** Walk toward yaw at speed (0 = stand and face it). Holds until changed. */
   move(speed: number, yaw: number): void { this.want.speed = speed; this.want.yaw = yaw; }

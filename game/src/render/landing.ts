@@ -3,10 +3,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { FlatId, Vec3 } from '../contract';
 import { DOORS, FURNITURE, PANEL, ROOM, STAIRS, STEPS, VESTIBULE } from '../layout';
-import { grimy, material } from './materials';
+import type { Batch } from './batch';
+import { grimy, isNamed, material } from './materials';
 
 const PAINT = 1.5, FLATS = Object.keys(DOORS) as FlatId[];
-export interface FlatGlow { flat: FlatId; pane: THREE.MeshStandardMaterial; crack: THREE.MeshBasicMaterial; spill: THREE.MeshBasicMaterial; light: THREE.PointLight | null; base: THREE.Vector3; out: THREE.Vector3; tint: THREE.Color; now: number }
+export interface Glow { position: THREE.Vector3; color: THREE.Color; intensity: number; distance: number }
+export interface FlatGlow { flat: FlatId; pane: THREE.MeshStandardMaterial; crack: THREE.MeshBasicMaterial; spill: THREE.MeshBasicMaterial; /** lights whoever stands there; the renderer lends it a real lamp */ light: Glow | null; room: THREE.Group | null; base: THREE.Vector3; out: THREE.Vector3; tint: THREE.Color; now: number }
 export interface Landing { root: THREE.Group; /** hidden while the camera stands outside the open south side */ south: THREE.Group; flats: FlatGlow[]; bulb: THREE.Mesh; bulbMat: THREE.MeshStandardMaterial; puddle: THREE.Mesh }
 
 /** a rectangle from corner o along u and v, texture in metres */
@@ -21,19 +23,20 @@ export function box(w: number, h: number, d: number, p: Vec3, m: THREE.Material,
   const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(...p); o.rotation.y = yaw; o.castShadow = o.receiveShadow = true; return o;
 }
 function tube(pts: Vec3[], r: number, m: THREE.Material): THREE.Mesh {
-  const c = new THREE.CurvePath<THREE.Vector3>(); for (let i = 1; i < pts.length; i++) c.add(new THREE.LineCurve3(new THREE.Vector3(...pts[i - 1]!), new THREE.Vector3(...pts[i]!)));
-  const o = new THREE.Mesh(new THREE.TubeGeometry(c as unknown as THREE.Curve<THREE.Vector3>, pts.length * 6, r, 10), m); o.castShadow = o.receiveShadow = true; return o;
+  const l: THREE.BufferGeometry[] = []; // straight runs that overlap at the bends
+  for (let i = 1; i < pts.length; i++) { const a = new THREE.Vector3(...pts[i - 1]!), b = new THREE.Vector3(...pts[i]!), d = b.clone().sub(a).normalize().multiplyScalar(r * 0.8); if (i > 1) a.sub(d); if (i < pts.length - 1) b.add(d); l.push(new THREE.TubeGeometry(new THREE.LineCurve3(a, b), 1, r, 10)); }
+  const o = new THREE.Mesh(mergeGeometries(l), m); o.castShadow = o.receiveShadow = true; return o;
 }
 /** a printed sheet or plate */
 function sheet(w: number, h: number, bg: string, draw: (g: CanvasRenderingContext2D, W: number, H: number) => void, clear = false): THREE.Mesh {
   const c = document.createElement('canvas'); c.width = 512; c.height = Math.round((512 * h) / w); const g = c.getContext('2d')!;
   if (!clear) { g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); } draw(g, c.width, c.height);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, transparent: clear, polygonOffset: true, polygonOffsetFactor: -2 })); m.receiveShadow = true; return m;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, transparent: clear, polygonOffset: true, polygonOffsetFactor: -2 })); m.receiveShadow = true; m.userData.sheet = c; return m;
 }
 const words = (g: CanvasRenderingContext2D, lines: [string, number, number][], W: number, color: string) => { g.fillStyle = color; g.textAlign = 'center'; for (const [s, y, size] of lines) { g.font = `bold ${size}px "Arial Narrow", Arial, sans-serif`; g.fillText(s, W / 2, y, W * 0.84); } };
 
-export function buildLanding(): Landing {
+export function buildLanding(batch: Batch): Landing {
   const root = new THREE.Group(), south = new THREE.Group(), flats: FlatGlow[] = []; root.add(south);
   const R = ROOM, H = R.height, W = R.maxX - R.minX, D = R.maxZ - R.minZ;
   const teal = grimy('teal', 1, 1), plaster = grimy('plaster', 1.1, 0.5), terr = grimy('terrazzo', 1), conc = grimy('concrete', 0.8), trim = material('plastic:#3d1f17'), stripe = material('plastic:#6b2a20');
@@ -70,18 +73,19 @@ export function buildLanding(): Landing {
     const spill = new THREE.MeshBasicMaterial({ color: t, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, map: fadeTex() }), pool = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.5, 1.1), spill); pool.rotation.x = -Math.PI / 2; pool.position.set(0, 0.004, 0.55); g.add(pool);
     const plate = sheet(0.11, 0.08, '#24406b', (c, cw, ch) => { c.strokeStyle = '#e8e4d4'; c.lineWidth = 14; c.strokeRect(20, 20, cw - 40, ch - 40); words(c, [[f.slice(1), ch * 0.7, 240]], cw, '#f0ecdc'); }); plate.position.set(w / 2 + 0.14, 1.56, 0.006); g.add(plate);
     const mat = box(0.62, 0.015, 0.36, [0, 0.008, 0.3], material(f === 'f13' ? 'cloth:#6b3a44' : 'cloth:#4a4234')); mat.castShadow = false; g.add(mat);
-    let light: THREE.PointLight | null = null;
+    let light: Glow | null = null, room: THREE.Group | null = null;
     if (d.real) {
-      const pm = (material(`cloth:${papers[f]}`) as THREE.MeshStandardMaterial).clone(); pm.map = wallpaper(); pm.color.set(papers[f]!);
+      const pm = (material(`cloth:${papers[f]}`) as THREE.MeshStandardMaterial).clone(); pm.name = `wallpaper:${f}`; room = new THREE.Group(); g.add(room); pm.map = wallpaper(); pm.color.set(papers[f]!);
       const z1 = -0.12, z0 = z1 - VESTIBULE, s = 0.7;
-      g.add(quad([-s, 0, z0], [2 * s, 0, 0], [0, H, 0], pm, 1.6), quad([-s, 0, z1], [0, 0, z0 - z1], [0, H, 0], pm, 1.6), quad([s, 0, z0], [0, 0, z1 - z0], [0, H, 0], pm, 1.6), quad([-s, 0, z1 + 0.12], [2 * s, 0, 0], [0, 0, z0 - z1 - 0.12], material('wood'), 1), quad([-s, H, z0], [2 * s, 0, 0], [0, 0, z1 - z0], material('plaster')));
+      room.add(quad([-s, 0, z0], [2 * s, 0, 0], [0, H, 0], pm, 1.6), quad([-s, 0, z1], [0, 0, z0 - z1], [0, H, 0], pm, 1.6), quad([s, 0, z0], [0, 0, z1 - z0], [0, H, 0], pm, 1.6));
+      g.add(quad([-s, 0, z1 + 0.12], [2 * s, 0, 0], [0, 0, z0 - z1 - 0.12], material('wood'), 1), quad([-s, H, z0], [2 * s, 0, 0], [0, 0, z1 - z0], material('plaster')));
       const rug = box(0.6, 0.012, 1.2, [0, 0.006, -1], material(f === 'f12' ? 'cloth:#4c5a3a' : 'cloth:#7a2a24')); g.add(rug);
-      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.16, 20, 1, true), new THREE.MeshStandardMaterial({ color: t, side: THREE.DoubleSide, emissive: t, emissiveIntensity: 0.4 })); shade.position.set(0, 2.35, -1.1); g.add(shade);
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.16, 20, 1, true), new THREE.MeshStandardMaterial({ color: t, side: THREE.DoubleSide, emissive: t, emissiveIntensity: 0.4 })); shade.position.set(0, 2.35, -1.1); room.add(shade);
       const frame = sheet(0.34, 0.44, '#5a4630', (c, cw, ch) => { c.fillStyle = f === 'f12' ? '#3b5d73' : '#b89a6a'; c.fillRect(40, 40, cw - 80, ch - 80); c.fillStyle = '#2a2420'; c.beginPath(); c.arc(cw / 2, ch * 0.42, 90, 0, 7); c.fill(); c.fillRect(cw * 0.25, ch * 0.6, cw / 2, ch * 0.28); }); frame.position.set(0.1, 1.6, z0 + 0.01); g.add(frame);
-      light = new THREE.PointLight(t, 0, 1.9, 1.6); root.add(light);
+      light = { position: new THREE.Vector3(), color: t, intensity: 0, distance: 1.9 };
     }
     g.updateMatrixWorld(true);
-    flats.push({ flat: f, pane, crack, spill, light, base: g.localToWorld(new THREE.Vector3(0, 2.0, -1.0)), out: new THREE.Vector3(Math.sin(d.yaw), 0, Math.cos(d.yaw)), tint: t, now: 0 });
+    flats.push({ flat: f, pane, crack, spill, light, room, base: g.localToWorld(new THREE.Vector3(0, 2.0, -1.0)), out: new THREE.Vector3(Math.sin(d.yaw), 0, Math.cos(d.yaw)), tint: t, now: 0 });
     light?.position.copy(flats.at(-1)!.base);
   }
 
@@ -108,7 +112,7 @@ export function buildLanding(): Landing {
   root.add(tube([[0.95, 0, R.minZ + 0.045], [0.95, H, R.minZ + 0.045]], 0.035, pipe)); for (const y of [0.35, 1.9]) root.add(box(0.1, 0.03, 0.1, [0.95, y, R.minZ + 0.05], iron));
   root.add(tube([[0.95, 1.25, R.minZ + 0.07], [0.95, 1.25, R.minZ + 0.09]], 0.05, material('brass')));
   root.add(tube([[R.maxX - 0.06, 0, 1.55], [R.maxX - 0.06, H, 1.55]], 0.03, pipe), tube([[R.maxX - 0.06, 0, 1.68], [R.maxX - 0.06, H, 1.68]], 0.022, pipe));
-  const rad = material('enamel:#b9b4a2'); for (let i = 0; i < 9; i++) { const o = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.52, 4, 10), rad); o.scale.x = 1.5; o.position.set(R.minX + 0.12, 0.42, 1.35 + i * 0.085); o.castShadow = o.receiveShadow = true; root.add(o); }
+  const rad = material('enamel:#b9b4a2'); for (let i = 0; i < 9; i++) { const o = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.52, 3, 9), rad); o.scale.x = 1.5; o.position.set(R.minX + 0.12, 0.42, 1.35 + i * 0.085); o.castShadow = o.receiveShadow = true; root.add(o); }
   root.add(tube([[R.minX + 0.12, 0.7, 1.3], [R.minX + 0.12, 0.7, 2.2]], 0.02, rad), tube([[R.minX + 0.12, 0.14, 1.3], [R.minX + 0.12, 0.14, 2.2]], 0.02, rad));
   for (const [i, x] of [-0.35, -0.29, -0.23, 0.2].entries()) root.add(tube([[x, PANEL.pos[1] + PANEL.height / 2, R.minZ + 0.03], [x, H - 0.14 - i * 0.035, R.minZ + 0.03], [i < 2 ? -3.4 : 3.4, H - 0.14 - i * 0.035, R.minZ + 0.03]], 0.011, zinc));
 
@@ -123,19 +127,39 @@ export function buildLanding(): Landing {
   const bulbMat = new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffc98a, emissiveIntensity: 0, roughness: 0.2 }), bulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), bulbMat); bulb.position.set(0.35, 2.32, 0.25); root.add(bulb);
   root.add(tube([[0.35, H, 0.25], [0.35, 2.4, 0.25]], 0.005, material('rubber')), tube([[0.35, 2.41, 0.25], [0.35, 2.36, 0.25]], 0.022, material('bakelite')));
   const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.7, 40), new THREE.MeshStandardMaterial({ color: 0x1c2426, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.6, depthWrite: false })); puddle.rotation.x = -Math.PI / 2; puddle.visible = false; root.add(puddle);
-  for (const g of [root, south]) merge(g, new Set<THREE.Object3D>([bulb, puddle, south]));
+  const rooms = flats.flatMap((f) => (f.room ? [f.room] : [])), keep = new Set<THREE.Object3D>([bulb, puddle, south, ...rooms, ...flats.flatMap((f) => (['pane', 'crack', 'spill'] as const).map((k) => find(root, f[k])))]);
+  root.updateMatrixWorld(true); atlas(root);
+  merge(root, keep, batch, batch.slot('landing')); merge(south, keep, batch, batch.slot('south')); for (const m of rooms) merge(m, keep);
+  root.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = o === puddle; });
   return { root, south, flats, bulb, bulbMat, puddle };
 }
-/** one mesh per material: the shell costs a few dozen draws instead of hundreds */
-function merge(g: THREE.Group, keep: Set<THREE.Object3D>): void {
+const find = (g: THREE.Object3D, m: THREE.Material): THREE.Object3D => { let r: THREE.Object3D = g; g.traverse((o) => { if ((o as THREE.Mesh).material === m) r = o; }); return r; };
+/** one mesh per material; whatever has a named material goes to the batch instead */
+function merge(g: THREE.Group, keep: Set<THREE.Object3D>, batch?: Batch, slot = batch?.slot('landing')): void {
   g.updateMatrixWorld(true); const inv = g.matrixWorld.clone().invert(), by = new Map<string, THREE.Mesh[]>();
-  const walk = (o: THREE.Object3D) => { for (const k of o.children) { if (keep.has(k)) continue; const m = k as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) { const key = `${m.material.uuid}${m.castShadow}`; by.set(key, [...(by.get(key) ?? []), m]); } walk(k); } };
+  const walk = (o: THREE.Object3D) => { for (const k of o.children) { if (keep.has(k)) continue; const m = k as THREE.Mesh; if (m.isMesh && !Array.isArray(m.material)) { const key = m.material.uuid; by.set(key, [...(by.get(key) ?? []), m]); } walk(k); } };
   walk(g);
   for (const l of by.values()) {
+    const mat = l[0]!.material as THREE.Material;
+    if (batch && slot && isNamed(mat.name)) { for (const m of l) { batch.add(m.geometry.clone().applyMatrix4(m.matrixWorld), mat.name, slot, m.castShadow); m.removeFromParent(); m.geometry.dispose(); } continue; }
     if (l.length < 2) continue;
     const parts = l.map((m) => { let q = m.geometry.clone(); if (q.index) q = q.toNonIndexed(); for (const a of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(a)) q.deleteAttribute(a); return q.applyMatrix4(inv.clone().multiply(m.matrixWorld)); });
-    const out = new THREE.Mesh(mergeGeometries(parts), l[0]!.material); out.castShadow = l[0]!.castShadow; out.receiveShadow = true; for (const m of l) { m.removeFromParent(); m.geometry.dispose(); } g.add(out);
+    const out = new THREE.Mesh(mergeGeometries(parts), mat); out.receiveShadow = true; for (const m of l) { m.removeFromParent(); m.geometry.dispose(); } g.add(out);
   }
+}
+/** every printed sheet on one page, so that all of them are one draw */
+function atlas(root: THREE.Group): void {
+  const l: THREE.Mesh[] = []; root.traverse((o) => { if (o.userData.sheet) l.push(o as THREE.Mesh); }); const S = 2048, W = 512, pad = 6, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d')!;
+  const high = (m: THREE.Mesh) => { const q = m.userData.sheet as HTMLCanvasElement, w = q.height < 400 && q.height > 250 ? W / 2 : W; return { w, h: Math.round((q.height * w) / W) }; }, free = [0, 0, 0, 0].map((_, i) => ({ x: i * W, y: 0, w: W })), parts: THREE.BufferGeometry[] = [];
+  for (const m of l.sort((a, b) => high(b).w - high(a).w || high(b).h - high(a).h)) {
+    const q = m.userData.sheet as HTMLCanvasElement, { w, h } = high(m); if (w < W && free.length === 4) for (const f of [...free]) { f.w = w; free.push({ x: f.x + w, y: f.y, w }); }
+    const f = free.reduce((a, b) => (b.y < a.y ? b : a)); if (f.y + h > S) continue; // no room: it keeps its own texture
+    g.drawImage(q, f.x, f.y, w, h); const geo = m.geometry.clone().applyMatrix4(m.matrixWorld), uv = geo.attributes.uv!;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (f.x + pad / 2 + uv.getX(i) * (w - pad)) / S, 1 - (f.y + pad / 2 + (1 - uv.getY(i)) * (h - pad)) / S);
+    f.y += h; parts.push(geo); m.removeFromParent(); m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; mat.map?.dispose(); mat.dispose();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const one = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 })); one.receiveShadow = true; one.renderOrder = -1; root.add(one); // before the glass that stands on it
 }
 let fade: THREE.Texture | null = null, paperTex: THREE.Texture | null = null;
 function fadeTex(): THREE.Texture {

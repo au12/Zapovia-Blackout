@@ -2,6 +2,7 @@
 import type { ActorId, BodyId, Ctx, FlatId, Interactable, Mood, NpcId, Side, Vec3 } from '../contract';
 import { DOORS, PANEL, ROOM } from '../layout';
 import type { SimX } from '../sim';
+import { activeMode, cameraPose } from '../core/lens';
 import { BODY, NpcBody, type Keep } from './body';
 import { atDoor, doorOut, Nav } from './nav';
 import { flat, wrap, yawTo, type Fact, type Gesture, type Incident, type Neighbor } from './types';
@@ -180,7 +181,7 @@ export class Town {
 
   /* ---- walking ---- */
   inside(m: Mind, p: Vec3): boolean { const o = doorOut(m.p.flat), d = DOORS[m.p.flat].pos; return (p[0] - d[0]) * o[0] + (p[2] - d[2]) * o[2] < 0; }
-  home(m: Mind, d = 1.05, side = 0): Vec3 { return atDoor(m.p.flat, -d, side); }
+  home(m: Mind, d = 1.3, side = 0): Vec3 { return atDoor(m.p.flat, -d, side); }
   stoop(m: Mind): Vec3 { return this.nav.snap(atDoor(m.p.flat, 0.6)); }
   /** Points a body must not walk into. */
   keep(self: NpcBody, extra = 0, ignorePeople = false): Keep[] {
@@ -221,6 +222,16 @@ export class Town {
     if (b.blockedFor > 1.4) m.squeeze = 1.6; // two neighbors in one gap: breathe in and pass
     if (b.blockedFor > 5) { b.blockedFor = 0; b.stand(); return 'stuck'; }
     return 'going';
+  }
+  /** Whoever stands about between the lens and the hero steps aside: the player must always see him. */
+  clearView(m: Mind): void {
+    const b = m.body, t = m.task?.id ?? '';
+    if (!b.steady || !b.idle || activeMode(this.c) !== 'third' || !/^(errand|watch|film|gossip|scold|shield|home|$)/.test(t) || !this.onLanding(b.pos)) return;
+    const h = this.c.hero.pelvis(), o = cameraPose(this.c).pos, dx = h[0] - o[0], dz = h[2] - o[2], l = Math.hypot(dx, dz) || 1;
+    const px = b.pos[0] - o[0], pz = b.pos[2] - o[2], along = (px * dx + pz * dz) / l, side = (px * dz - pz * dx) / l;
+    if (along < -0.2 || along > l - 0.35 || Math.abs(side) > 0.75) return;
+    const s = Math.sign(side) || 1;
+    for (const k of [s, -s]) { const n: Vec3 = [(dz / l) * k, 0, (-dx / l) * k], to: Vec3 = [b.pos[0] + n[0] * 0.5, 0, b.pos[2] + n[2] * 0.5]; if (this.nav.isFree(to)) { b.move(m.p.speed, Math.atan2(n[0], n[2])); return; } }
   }
   private facing(p: Vec3, b: NpcBody): number { return yawTo(b.pos, p); }
   /** stand and look at somebody */

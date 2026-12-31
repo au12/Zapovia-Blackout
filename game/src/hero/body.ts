@@ -123,6 +123,8 @@ export class HeroBody {
     this.grips[s] = { body, joint: null, point: [...point], t: 0, fixed, local };
     if (body !== null) this.noCollide(s, body, false);
   }
+  /** While he reaches for a thing his arm passes it instead of knocking it away. */
+  reachPast(s: Side, body: BodyId, on: boolean): void { if (this.sim.has(body) && this.grips.L?.body !== body && this.grips.R?.body !== body) this.noCollide(s, body, !on); }
   /** Open the hand. Refused while a shock locks it, unless forced. Returns whether the hand is now empty. */
   release(s: Side, force = false): boolean {
     const g = this.grips[s];

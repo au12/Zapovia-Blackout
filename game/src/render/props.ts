@@ -1,47 +1,41 @@
 /** Detailed meshes for everything a hand can touch, built from simple shapes. Body space: origin and axes match the colliders in src/world. */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Ctx, FlatId, Vec3 } from '../contract';
 import { DOORS, LEVERS, PANEL, STUDS } from '../layout';
 import type { WorldX } from '../world';
-import { material as artMaterial } from './materials';
+import type { Batch, Slot } from './batch';
 
-type Mat = (name: string) => THREE.Material;
 type V = Vec3;
 const Q = Math.PI / 2, TAU = Math.PI * 2;
 // the look of each part, in the art module's names
 const STEEL = 'steel', IRON = 'metal:#2c2c2e', RUST = 'rust:#c9935f', PAINT = 'greenmetal', COPPER = 'copper', BRASS = 'brass', BLACK = 'bakelite:#1c1b1a', BROWN = 'bakelite', WOOD = 'wood', RUBBER = 'rubber', LEATHER = 'leather', CLOTH = 'cloth:#6b6038', PAPER = 'paper', WHITE = 'ceramic', ENAMEL = 'enamel', GLASS = 'glass', RED = 'plastic:#a62b1f', BLUE = 'plastic:#3f78c8', CREAM = 'plastic:#d9d3c0', GRAY = 'plastic:#77766c', TEA = 'plastic:#9a4d1c', VODKA = 'glass:#e4f4f6', SOOT = 'plastic:#15120f', AMBER = 'plastic:#e0a32e', MEAT = 'plastic:#8c3b2e', GREEN = 'plastic:#5f8f3a';
 
-/** Collects shapes and joins them into one mesh per material. */
+/** corners for a round thing of this radius: enough to look round from a nose away, no more */
+const round = (r: number) => (r < 0.004 ? 5 : r < 0.012 ? 8 : r < 0.03 ? 12 : r < 0.06 ? 16 : 24);
+const SMALL = 0.03;
+/** Collects shapes and hands them to the batch. */
 class Maker {
-  readonly g = new THREE.Group();
-  private readonly parts = new Map<string, THREE.BufferGeometry[]>();
-  constructor(id: string, readonly mat: Mat) { this.g.name = id; }
-  put(geo: THREE.BufferGeometry, m: string, at: V = [0, 0, 0], rot: V = [0, 0, 0]): this {
-    geo.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rot)).setPosition(...at));
-    const l = this.parts.get(m); if (l) l.push(geo); else this.parts.set(m, [geo]); return this;
-  }
-  /** a part that moves or changes on its own */
-  lone(name: string, geo: THREE.BufferGeometry, m: string, at: V = [0, 0, 0], rot: V = [0, 0, 0]): THREE.Mesh { const o = new THREE.Mesh(geo, this.mat(m)); o.name = name; o.position.set(...at); o.rotation.set(...rot); this.g.add(o); return o; }
+  private readonly slot: Slot;
+  constructor(readonly id: string, private readonly batch: Batch, private readonly cast: boolean, on = false) { this.slot = batch.slot(id, null, on); }
+  private give(geo: THREE.BufferGeometry, m: string, slot: Slot) { geo.computeBoundingSphere(); this.batch.add(geo, m, slot, this.cast && m !== RUST && m !== SOOT && geo.boundingSphere!.radius > SMALL); }
+  put(geo: THREE.BufferGeometry, m: string, at: V = [0, 0, 0], rot: V = [0, 0, 0], slot = this.slot): this { this.give(geo.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rot)).setPosition(...at)), m, slot); return this; }
+  /** a part that moves or changes on its own: it gets slot `id:name` */
+  lone(name: string, geo: THREE.BufferGeometry, m: string, at: V = [0, 0, 0]): Slot { const s = this.batch.slot(`${this.id}:${name}`, this.slot); s.position.set(...at); this.batch.add(geo, m, s, false); return s; }
   box(w: number, h: number, d: number, m: string, at?: V, rot?: V) { return this.put(new THREE.BoxGeometry(w, h, d), m, at, rot); }
   /** cylinder along Y; `z` = along Z instead */
-  tube(top: number, bottom: number, h: number, m: string, at?: V, z = false, sides = 20) { return this.put(new THREE.CylinderGeometry(top, bottom, h, sides), m, at, z ? [Q, 0, 0] : [0, 0, 0]); }
-  shell(top: number, bottom: number, h: number, m: string, at?: V, sides = 24) { return this.put(new THREE.CylinderGeometry(top, bottom, h, sides, 1, true), m, at); }
-  ring(r: number, t: number, m: string, at?: V, rot?: V, arc = TAU) { return this.put(new THREE.TorusGeometry(r, t, 8, 28, arc), m, at, rot); }
-  ball(r: number, m: string, at?: V) { return this.put(new THREE.SphereGeometry(r, 14, 10), m, at); }
-  turned(m: string, ...p: [number, number][]) { return this.put(new THREE.LatheGeometry(p.map(([x, y]) => new THREE.Vector2(x, y)), 28), m); }
-  wire(r: number, m: string, ...p: V[]) { return this.put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map((v) => new THREE.Vector3(...v))), p.length * 6, r, 6), m); }
+  tube(top: number, bottom: number, h: number, m: string, at?: V, z = false, sides = round(Math.max(top, bottom))) { return this.put(new THREE.CylinderGeometry(top, bottom, h, sides), m, at, z ? [Q, 0, 0] : [0, 0, 0]); }
+  shell(top: number, bottom: number, h: number, m: string, at?: V, sides = round(Math.max(top, bottom))) { return this.put(new THREE.CylinderGeometry(top, bottom, h, sides, 1, true), m, at); }
+  ring(r: number, t: number, m: string, at?: V, rot?: V, arc = TAU) { return this.put(new THREE.TorusGeometry(r, t, t < 0.002 ? 4 : 6, Math.max(6, Math.round((round(r) * 1.2 * arc) / TAU)), arc), m, at, rot); }
+  ball(r: number, m: string, at?: V) { return this.put(new THREE.SphereGeometry(r, round(r), Math.max(4, round(r) - 4)), m, at); }
+  turned(m: string, ...p: [number, number][]) { return this.put(new THREE.LatheGeometry(p.map(([x, y]) => new THREE.Vector2(x, y)), 22), m); }
+  wire(r: number, m: string, ...p: V[]) { return this.put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map((v) => new THREE.Vector3(...v))), (p.length - 1) * (r < 0.0025 ? 3 : 7), r, r < 0.0025 ? 3 : 5), m); }
   /** a slotted screw facing +Z */
-  screw(x: number, y: number, z: number, r = 0.007) { this.tube(r, r, 0.004, STEEL, [x, y, z], true, 10); return this.box(r * 1.6, r * 0.3, 0.001, SOOT, [x, y, z + 0.0021], [0, 0, x * 40 + y * 17]); }
-  done(): THREE.Group {
-    for (const [m, l] of this.parts) { const geo = mergeGeometries(l); if (!geo) continue; const o = new THREE.Mesh(geo, this.mat(m)); o.castShadow = o.receiveShadow = true; this.g.add(o); }
-    this.parts.clear(); return this.g;
-  }
+  screw(x: number, y: number, z: number, r = 0.007) { this.tube(r, r, 0.004, STEEL, [x, y, z], true, 8); return this.box(r * 1.6, r * 0.3, 0.001, SOOT, [x, y, z + 0.0021], [0, 0, x * 40 + y * 17]); }
 }
 type Make = (m: Maker) => void;
 /** a ragged stain facing +Z, `n` specks around it; same seed, same stain */
 const stain = (m: Maker, mat: string, x: number, y: number, z: number, w: number, h: number, seed: number, n = 9) => {
-  const blob = (r: number, k: number, lobes = 0) => { const s = new THREE.Shape(); for (let i = 0; i <= 40; i++) { const a = (i / 40) * TAU, q = r * (0.8 + 0.12 * Math.sin(a * 2 + k) + 0.07 * Math.sin(a * 5 + k * 2.3) + lobes * Math.sin(a * 13 + k * 5)); if (i) s.lineTo(Math.cos(a) * q, Math.sin(a) * q); else s.moveTo(Math.cos(a) * q, Math.sin(a) * q); } return new THREE.ShapeGeometry(s); };
+  const blob = (r: number, k: number, lobes = 0) => { const s = new THREE.Shape(); const N = lobes ? 40 : 9; for (let i = 0; i <= N; i++) { const a = (i / N) * TAU, q = r * (0.8 + 0.12 * Math.sin(a * 2 + k) + 0.07 * Math.sin(a * 5 + k * 2.3) + lobes * Math.sin(a * 13 + k * 5)); if (i) s.lineTo(Math.cos(a) * q, Math.sin(a) * q); else s.moveTo(Math.cos(a) * q, Math.sin(a) * q); } return new THREE.ShapeGeometry(s); };
   m.put(blob(0.5, seed, 0.03).scale(w, h, 1), mat, [x, y, z]);
   for (let i = 0; i < n; i++) { const a = seed + i * 2.4, d = 0.42 + 0.22 * Math.abs(Math.sin(i * 5.1 + seed)); m.put(blob(0.003 + 0.009 * Math.sin(i * 3.7 + seed) ** 4, i), mat, [x + Math.cos(a) * w * d, y + Math.sin(a) * h * d, z + 0.0001]); }
 };
@@ -60,7 +54,7 @@ const glass: Make = (m) => {
 };
 const testLamp: Make = (m) => {
   m.tube(0.02, 0.018, 0.1, BLACK, [0, -0.045, 0]); for (const y of [-0.08, -0.06, -0.04, -0.02]) m.ring(0.0195, 0.002, BLACK, [0, y, 0], [Q, 0, 0]);
-  m.tube(0.019, 0.02, 0.014, BRASS, [0, 0.01, 0]); m.lone('bulb', new THREE.SphereGeometry(0.0175, 16, 12), AMBER, [0, 0.032, 0]);
+  m.tube(0.019, 0.02, 0.014, BRASS, [0, 0.01, 0]); m.lone('bulb', new THREE.SphereGeometry(0.0175, 14, 10), AMBER, [0, 0.032, 0]);
   for (let i = 0; i < 4; i++) { const a = i * Q; m.wire(0.0014, STEEL, [Math.cos(a) * 0.019, 0.014, Math.sin(a) * 0.019], [Math.cos(a) * 0.0215, 0.034, Math.sin(a) * 0.0215], [Math.cos(a) * 0.006, 0.056, Math.sin(a) * 0.006]); }
   m.tube(0.006, 0.008, 0.02, BLACK, [0, 0.062, 0]).tube(0.0008, 0.003, 0.04, COPPER, [0, 0.092, 0]);
 };
@@ -75,7 +69,7 @@ const fork: Make = (m) => { m.box(0.08, 0.007, 0.018, STEEL, [-0.11, 0, 0]).box(
 const pan: Make = (m) => { m.put(new THREE.LatheGeometry([[0, -0.018], [0.08, -0.018], [0.1, 0.018], [0.103, 0.018], [0.083, -0.021], [0, -0.021]].map(([x, y]) => new THREE.Vector2(x, y)), 32), IRON, [-0.067, 0, 0]).put(new THREE.CylinderGeometry(0.076, 0.076, 0.001, 24), SOOT, [-0.067, -0.0172, 0]).box(0.05, 0.008, 0.02, IRON, [0.05, 0.01, 0]).put(new THREE.CapsuleGeometry(0.011, 0.085, 4, 10), WOOD, [0.115, 0.012, 0], [0, 0, Q]).ring(0.007, 0.0018, STEEL, [0.17, 0.012, 0], [Q, 0, 0]); };
 const colander: Make = (m) => {
   m.turned(ENAMEL, [0, -0.042], [0.05, -0.04], [0.085, -0.02], [0.102, 0.02], [0.106, 0.047], [0.11, 0.049], [0.106, 0.05], [0.099, 0.02], [0.082, -0.018], [0.048, -0.037], [0, -0.039]).ring(0.045, 0.003, ENAMEL, [0, -0.046, 0], [Q, 0, 0]);
-  for (let j = 0; j < 3; j++) for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU + j * 0.2, r = [0.0665, 0.0895, 0.0985][j]!, y = [-0.0305, -0.009, 0.012][j]!; m.ball(0.0042, SOOT, [Math.cos(a) * r, y, Math.sin(a) * r]); }
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU + j * 0.2, r = [0.0665, 0.0895, 0.0985][j]!, y = [-0.0305, -0.009, 0.012][j]!; m.put(new THREE.SphereGeometry(0.0042, 6, 3), SOOT, [Math.cos(a) * r, y, Math.sin(a) * r]); }
   for (const x of [-1, 1]) m.ring(0.02, 0.0035, ENAMEL, [x * 0.107, 0.043, 0], [Q, 0, x > 0 ? -Q : Q], Math.PI);
 };
 /** the lead's plug: pins up, cable down */
@@ -94,11 +88,11 @@ const chair: Make = (m) => {
   for (const s of [-0.175, 0.175]) m.put(rung(), WOOD, [0, -0.09, s], [0, 0, Q]).box(0.35, 0.04, 0.016, WOOD, [0, 0.175, s]).put(rung(), WOOD, [s, -0.05, 0], [Q, 0, 0]).box(0.016, 0.04, 0.35, WOOD, [s, 0.175, 0]);
 };
 const boot: Make = (m) => {
-  m.put(new THREE.CapsuleGeometry(0.044, 0.15, 6, 14), LEATHER, [0, -0.047, 0.006], [Q, 0, 0]).put(new THREE.SphereGeometry(0.047, 16, 10), LEATHER, [0, -0.044, 0.078]).tube(0.048, 0.043, 0.16, LEATHER, [0, 0.02, -0.075]).ring(0.046, 0.004, CLOTH, [0, 0.099, -0.075], [Q, 0, 0]).tube(0.043, 0.043, 0.002, SOOT, [0, 0.0985, -0.075]);
-  m.put(new THREE.CapsuleGeometry(0.047, 0.09, 6, 16).scale(1, 1, 0.16), RUBBER, [0, -0.092, 0.035], [Q, 0, 0]).box(0.084, 0.03, 0.07, RUBBER, [0, -0.085, -0.088]); for (let i = 0; i < 4; i++) m.wire(0.0022, PAPER, [-0.02, 0.0 + i * 0.022, -0.029 - i * 0.001], [0, 0.006 + i * 0.022, -0.024], [0.02, 0.0 + i * 0.022, -0.029]);
+  m.put(new THREE.CapsuleGeometry(0.044, 0.15, 5, 12), LEATHER, [0, -0.047, 0.006], [Q, 0, 0]).put(new THREE.SphereGeometry(0.047, 14, 9), LEATHER, [0, -0.044, 0.078]).tube(0.048, 0.043, 0.16, LEATHER, [0, 0.02, -0.075]).ring(0.046, 0.004, CLOTH, [0, 0.099, -0.075], [Q, 0, 0]).tube(0.043, 0.043, 0.002, SOOT, [0, 0.0985, -0.075]);
+  m.put(new THREE.CapsuleGeometry(0.047, 0.09, 4, 14).scale(1, 1, 0.16), RUBBER, [0, -0.092, 0.035], [Q, 0, 0]).box(0.084, 0.03, 0.07, RUBBER, [0, -0.085, -0.088]); for (let i = 0; i < 4; i++) m.wire(0.0022, PAPER, [-0.02, 0.0 + i * 0.022, -0.029 - i * 0.001], [0, 0.006 + i * 0.022, -0.024], [0.02, 0.0 + i * 0.022, -0.029]);
 };
 const plate: Make = (m) => { m.turned(WHITE, [0, -0.008], [0.055, -0.008], [0.07, -0.002], [0.11, 0.01], [0.109, 0.012], [0.07, 0.001], [0.054, -0.005], [0, -0.005]).ring(0.04, 0.0025, WHITE, [0, -0.0095, 0], [Q, 0, 0]).ring(0.099, 0.0012, BLUE, [0, 0.0095, 0], [Q, 0, 0]).ring(0.093, 0.0006, BLUE, [0, 0.008, 0], [Q, 0, 0]); };
-const sausage: Make = (m) => { m.put(new THREE.CapsuleGeometry(0.021, 0.23, 8, 16), MEAT); for (const y of [-1, 1]) m.tube(0.004, 0.009, 0.012, MEAT, [0, y * 0.139, 0]).ring(0.007, 0.0022, PAPER, [0, y * 0.137, 0], [Q, 0, 0]); for (const y of [-0.06, 0, 0.06]) m.ring(0.0211, 0.0014, PAPER, [0, y, 0], [Q, 0, 0]); };
+const sausage: Make = (m) => { m.put(new THREE.CapsuleGeometry(0.021, 0.23, 5, 12), MEAT); for (const y of [-1, 1]) m.tube(0.004, 0.009, 0.012, MEAT, [0, y * 0.139, 0]).ring(0.007, 0.0022, PAPER, [0, y * 0.137, 0], [Q, 0, 0]); for (const y of [-0.06, 0, 0.06]) m.ring(0.0211, 0.0014, PAPER, [0, y, 0], [Q, 0, 0]); };
 const toolbag: Make = (m) => {
   m.box(0.39, 0.19, 0.18, CLOTH, [0, -0.035, 0]).box(0.4, 0.03, 0.19, LEATHER, [0, -0.115, 0]).put(new THREE.CylinderGeometry(0.09, 0.09, 0.386, 20, 1, false, 0, Math.PI), CLOTH, [0, 0.058, 0], [0, 0, Q]); // rounded top
   for (const x of [-0.11, 0.11]) m.box(0.03, 0.2, 0.19, LEATHER, [x, -0.03, 0]).box(0.02, 0.024, 0.004, BRASS, [x, 0.0, 0.097]);
@@ -110,7 +104,7 @@ const toolbag: Make = (m) => {
 const wireEnd = (color: string): Make => (m) => { m.tube(0.007, 0.007, 0.06, color, [0, -0.035, 0], false, 10).tube(0.009, 0.0085, 0.03, STEEL, [0, 0.008, 0], false, 10); for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; m.wire(0.0016, COPPER, [Math.cos(a) * 0.004, 0.02, Math.sin(a) * 0.004], [Math.cos(a + 1) * 0.0045, 0.045, Math.sin(a + 1) * 0.0045], [Math.cos(a + 2) * 0.007, 0.068 + (i % 3) * 0.003, Math.sin(a + 2) * 0.007]); } };
 const clip: Make = (m) => { for (const s of [-1, 1]) { m.box(0.004, 0.055, 0.014, STEEL, [s * 0.006, 0.032, 0], [0, 0, s * 0.1]).box(0.005, 0.045, 0.016, RUBBER, [s * 0.01, -0.025, 0], [0, 0, -s * 0.2]); for (let i = 0; i < 4; i++) m.box(0.005, 0.003, 0.012, STEEL, [s * 0.004, 0.038 + i * 0.006, 0]); } m.put(new THREE.CylinderGeometry(0.0045, 0.0045, 0.018, 10), BRASS, [0, 0, 0], [Q, 0, 0]); };
 /** hinge at the back (z = -len), handle toward the player */
-const lever = (main: boolean): Make => (m) => { const l = main ? 0.06 : 0.045; if (main) m.box(0.05, 0.012, 0.075, COPPER, [0, 0, -0.022]).put(new THREE.CapsuleGeometry(0.018, 0.056, 6, 14), RED, [0, 0, l - 0.018], [0, 0, Q]).tube(0.007, 0.007, 0.03, STEEL, [0, 0, 0.022], true, 10); else m.box(0.034, 0.014, 0.06, BLACK, [0, 0, -0.015]).box(0.044, 0.024, 0.026, BLACK, [0, 0, l - 0.013]).box(0.03, 0.003, 0.002, PAPER, [0, 0, l + 0.0005]); };
+const lever = (main: boolean): Make => (m) => { const l = main ? 0.06 : 0.045; if (main) m.box(0.05, 0.012, 0.075, COPPER, [0, 0, -0.022]).put(new THREE.CapsuleGeometry(0.018, 0.056, 4, 12), RED, [0, 0, l - 0.018], [0, 0, Q]).tube(0.007, 0.007, 0.03, STEEL, [0, 0, 0.022], true, 10); else m.box(0.034, 0.014, 0.06, BLACK, [0, 0, -0.015]).box(0.044, 0.024, 0.026, BLACK, [0, 0, l - 0.013]).box(0.03, 0.003, 0.002, PAPER, [0, 0, l + 0.0005]); };
 const socket: Make = (m) => { m.box(0.1, 0.1, 0.012, BLACK, [0, 0, -0.014]).tube(0.045, 0.047, 0.028, CREAM, [0, 0, 0.004], true, 28).tube(0.022, 0.022, 0.002, GRAY, [0, 0, 0.0185], true); for (const x of [-0.0095, 0.0095]) m.tube(0.0036, 0.0036, 0.002, SOOT, [x, 0, 0.0195], true, 10); m.screw(0, 0.034, 0.018, 0.005); m.wire(0.005, CREAM, [0, 0.045, -0.006], [0.002, 0.3, -0.012], [-0.002, 0.8, -0.012], [0, 1.55, -0.012]); };
 const bell: Make = (m) => { m.box(0.06, 0.08, 0.016, CREAM, [0, 0, -0.004]).box(0.054, 0.074, 0.006, CREAM, [0, 0, 0.007]).tube(0.015, 0.015, 0.006, BLACK, [0, 0, 0.011], true).tube(0.0105, 0.0115, 0.01, RED, [0, 0, 0.014], true).screw(0, 0.031, 0.01, 0.004).screw(0, -0.031, 0.01, 0.004); m.wire(0.002, CREAM, [0, 0.04, -0.008], [0.006, 0.7, -0.012], [0, 1.46, -0.012]); };
 
@@ -119,7 +113,7 @@ const sheet = (w: number, h: number, d: number, m: Maker, grip: [number, number]
   m.box(w * 2, h * 2, d * 2, PAINT); for (const s of [-1, 1]) m.box(w * 2, 0.014, d * 2 + 0.006, PAINT, [0, s * (h - 0.007), 0]).box(0.014, h * 2, d * 2 + 0.006, PAINT, [s * (w - 0.007), 0, 0]);
   for (let i = 0, n = Math.round(w * 14); i < n; i++) stain(m, RUST, -w + 0.05 + (i / Math.max(1, n - 1)) * (w * 2 - 0.1), -h + 0.03, d + 0.0005 + i * 0.00004, 0.16, 0.045 + 0.03 * Math.abs(Math.sin(i * 2.7)), i * 1.9, 4); for (const y of [-0.6, 0.6]) m.tube(0.008, 0.008, 0.07, STEEL, [-hinge * (w - 0.002), y * h, 0.004], false, 10);
   if (flat) { m.box(0.03, 0.1, 0.003, STEEL, [grip[0], grip[1], d + 0.001]).box(0.014, 0.076, 0.002, SOOT, [grip[0], grip[1], d + 0.003]); return; } // a finger slot: the outer door closes 1 cm in front of it
-  m.tube(0.006, 0.006, 0.02, STEEL, [grip[0], grip[1] + 0.03, d + 0.01], true, 10).tube(0.006, 0.006, 0.02, STEEL, [grip[0], grip[1] - 0.03, d + 0.01], true, 10).put(new THREE.CapsuleGeometry(0.0075, 0.07, 4, 10), BLACK, [grip[0], grip[1], d + 0.022]);
+  m.tube(0.006, 0.006, 0.02, STEEL, [grip[0], grip[1] + 0.03, d + 0.01], true, 10).tube(0.006, 0.006, 0.02, STEEL, [grip[0], grip[1] - 0.03, d + 0.01], true, 10).put(new THREE.CapsuleGeometry(0.0075, 0.07, 3, 8), BLACK, [grip[0], grip[1], d + 0.022]);
 };
 /** yellow triangle, black bolt */
 const danger = (m: Maker, x: number, y: number, z: number, r: number) => { const t = (k: number) => new THREE.CylinderGeometry(r * k, r * k, 0.001, 3); m.put(t(1), SOOT, [x, y, z], [-Q, 0, 0]).put(t(0.86), AMBER, [x, y, z + 0.0006], [-Q, 0, 0]).box(r * 0.12, r * 0.5, 0.001, SOOT, [x + r * 0.08, y + r * 0.1, z + 0.0014], [0, 0, -0.45]).box(r * 0.12, r * 0.5, 0.001, SOOT, [x - r * 0.08, y - r * 0.14, z + 0.0014], [0, 0, -0.45]); };
@@ -138,8 +132,8 @@ const frontDoor = (f: FlatId): Make => (m) => {
   const w = DOORS[f].width / 2 - 0.005, h = DOORS[f].height / 2 - 0.005, z = 0.022, [skin, kind] = DOOR[f];
   m.box(w * 2, h * 2, z * 2, kind === 'pad' ? 'door' : skin);
   if (kind === 'pad') { // quilted leatherette, brass nails
-    m.box(w * 2 - 0.06, h * 2 - 0.06, 0.014, skin, [0, 0, z + 0.005]); const p = (x: number, y: number) => m.put(new THREE.SphereGeometry(0.007, 8, 5), BRASS, [x, y, z + 0.012]);
-    for (let j = -4; j <= 4; j++) for (let i = -1; i <= 1; i++) { const x = i * 0.24 + (j % 2 ? 0.12 : 0), y = j * 0.21; if (Math.abs(x) < w - 0.05) { p(x, y); for (const s of [-1, 1]) if (j < 4 && Math.abs(x + s * 0.12) < w - 0.03) m.wire(0.0022, skin, [x, y, z + 0.0125], [x + s * 0.06, y + 0.105, z + 0.0125], [x + s * 0.12, y + 0.21, z + 0.0125]); } }
+    m.box(w * 2 - 0.06, h * 2 - 0.06, 0.014, skin, [0, 0, z + 0.005]); const p = (x: number, y: number) => m.put(new THREE.ConeGeometry(0.0075, 0.007, 6, 1, true), BRASS, [x, y, z + 0.0145], [Q, 0, 0]);
+    for (let j = -4; j <= 4; j++) for (let i = -1; i <= 1; i++) { const x = i * 0.24 + (j % 2 ? 0.12 : 0), y = j * 0.21; if (Math.abs(x) < w - 0.05) { p(x, y); for (const s of [-1, 1]) if (j < 4 && Math.abs(x + s * 0.12) < w - 0.03) m.put(new THREE.CylinderGeometry(0.0022, 0.0022, 0.242, 4, 1, true), skin, [x + s * 0.06, y + 0.105, z + 0.0125], [0, 0, -s * 0.519]); } }
     for (let i = 0; i <= 10; i++) for (const s of [-1, 1]) p(-w + 0.04 + (i / 10) * (w * 2 - 0.08), s * (h - 0.04)); for (let i = 1; i < 22; i++) for (const s of [-1, 1]) p(s * (w - 0.04), -h + 0.04 + (i / 22) * (h * 2 - 0.08));
   } else if (kind === 'panels') for (const [y, t] of [[0.62, 0.3], [0.08, 0.16], [-0.55, 0.36]] as const) for (const s of [-1, 1]) { const c = s * 0.2; m.box(0.27, t * 2, 0.008, skin, [c, y, z + 0.004]).box(0.2, t * 2 - 0.07, 0.008, skin, [c, y, z + 0.01]); }
   else for (let i = 0; i < 6; i++) m.box(0.135, h * 2 - 0.02, 0.008, skin, [-w + 0.075 + i * 0.146, 0, z + 0.004]);
@@ -158,19 +152,18 @@ const MAKE: Record<string, Make> = {
 for (const f of Object.keys(DOORS) as FlatId[]) { MAKE[`bell-${f}`] = bell; MAKE[`door-${f}`] = frontDoor(f); }
 export const PROP_IDS = Object.keys(MAKE);
 
-/** parts that change while playing, newest of each */
-const live = new Map<string, THREE.Mesh>(), discs: { flat: FlatId; mesh: THREE.Object3D }[] = [];
-/** null when there is no mesh for this id: keep the placeholder */
-export function propMesh(id: string, material: Mat = artMaterial): THREE.Object3D | null {
-  const f = MAKE[id]; if (!f) return null;
-  const m = new Maker(id, material); f(m);
-  for (const n of ['fill', 'bulb']) { const o = m.g.getObjectByName(n) as THREE.Mesh | undefined; if (!o) continue; live.set(`${id}:${n}`, o); if (n === 'bulb') o.material = (o.material as THREE.Material).clone(); }
-  return m.done();
+/** what throws a shadow worth its price */
+const CASTS = new Set(['bottle', 'glass', 'tea', 'pan', 'colander', 'radio', 'bucket', 'chair', 'boot', 'plate', 'toolbag', 'door-handle']);
+let rig: Batch | null = null; const discs: { flat: FlatId; slot: Slot }[] = [];
+/** build everything into the batch: one hidden slot per id, shown when the world binds a body to it */
+export function fillProps(batch: Batch): void {
+  rig = batch; discs.length = 0; for (const [id, make] of Object.entries(MAKE)) make(new Maker(id, batch, CASTS.has(id))); cabinet(batch);
 }
 
 /** The fixed part, in world space: open box, insulators, studs, breaker housings, three meters above it, forty years of wires. */
-export function cabinetMesh(material: Mat = artMaterial): THREE.Object3D {
-  const m = new Maker('cabinet-shell', material), [cx, cy, wall] = PANEL.pos, w = PANEL.width / 2, h = PANEL.height / 2, d = PANEL.depth, face = wall + d, mid = wall + d / 2;
+function cabinet(batch: Batch): void {
+  const m = new Maker('cabinet-shell', batch, false, true), [cx, cy, wall] = PANEL.pos, w = PANEL.width / 2, h = PANEL.height / 2, d = PANEL.depth, face = wall + d, mid = wall + d / 2;
+  batch.add(new THREE.BoxGeometry(w * 2 + 0.024, h * 2 + 0.024, d).translate(cx, cy, mid), PAINT, batch.slot('cabinet-shade'), true, false); batch.add(new THREE.BoxGeometry(1, 0.3, 0.1).translate(0, cy + h + 0.2, wall + 0.05), WOOD, batch.slot('cabinet-shade'), true, false); // shadows only
   m.box(w * 2, h * 2, 0.008, 'enamel:#a3a88e', [cx, cy, wall + 0.004]); for (const s of [-1, 1]) m.box(0.012, h * 2 + 0.024, d, PAINT, [cx + s * (w + 0.006), cy, mid]).box(w * 2, 0.012, d, PAINT, [cx, cy + s * (h + 0.006), mid]);
   m.box(0.006, h * 2, d - 0.03, PAINT, [0.25, cy, wall + (d - 0.03) / 2]); for (const [x, s] of [[-0.35, 0.2], [0.2, 0.3], [0.42, 0.14]] as const) stain(m, RUST, x, cy - h - 0.004, face + 0.0008, s, 0.016, x * 9, 0); // rust on the lip
   // studs on porcelain
@@ -199,24 +192,21 @@ export function cabinetMesh(material: Mat = artMaterial): THREE.Object3D {
   (['f11', 'f12', 'f13'] as const).forEach((flat, i) => {
     const x = -0.31 + i * 0.31, f0 = wall + 0.1; m.tube(0.105, 0.112, 0.08, BLACK, [x, my, wall + 0.06], true, 32).ring(0.1, 0.007, STEEL, [x, my, f0]).tube(0.096, 0.096, 0.002, PAPER, [x, my, f0 + 0.001], true, 32).box(0.05, 0.05, 0.05, BLACK, [x, my - 0.115, wall + 0.045]);
     m.box(0.108, 0.026, 0.003, BLACK, [x, my + 0.035, f0 + 0.003]); for (let q = 0; q < 5; q++) m.box(0.015, 0.019, 0.002, q === 4 ? RED : PAPER, [x - 0.04 + q * 0.02, my + 0.035, f0 + 0.005]).box(0.003, 0.012, 0.001, q === 4 ? PAPER : SOOT, [x - 0.04 + q * 0.02, my + 0.035, f0 + 0.0065]);
-    m.box(0.1, 0.02, 0.002, SOOT, [x, my - 0.02, f0 + 0.002]); const disc = new THREE.Group(); disc.name = `meter-${flat}`; disc.position.set(x, my - 0.02, f0 - 0.03); // seen edge on through its slot
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.004, 32), material(STEEL)), mark = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.0045, 0.004), material(RED)); mark.position.z = 0.0415; disc.add(plate, mark); m.g.add(disc); discs.push({ flat, mesh: disc });
+    m.box(0.1, 0.02, 0.002, SOOT, [x, my - 0.02, f0 + 0.002]); const at: V = [x, my - 0.02, f0 - 0.03]; // seen edge on through its slot
+    discs.push({ flat, slot: m.lone(`meter-${flat}`, new THREE.CylinderGeometry(0.042, 0.042, 0.004, 28), STEEL, at) }); m.lone(`meter-${flat}`, new THREE.BoxGeometry(0.014, 0.0045, 0.004).translate(0, 0, 0.0415), RED, at);
     m.box(0.05, 0.006, 0.001, SOOT, [x, my - 0.05, f0 + 0.002]).box(0.034, 0.004, 0.001, SOOT, [x, my - 0.062, f0 + 0.002]); m.wire(r, BLACK, [x - 0.015, my - 0.13, wall + 0.04], [x - 0.02 + j(), my - 0.17, wall + 0.05], [x * 0.8, top, wall + 0.04]).wire(r, RED, [x + 0.015, my - 0.13, wall + 0.04], [x + 0.03 + j(), my - 0.17, wall + 0.05], [x * 0.8 + 0.02, top, wall + 0.04]);
   });
   // one lead seal still in place
   m.wire(0.001, STEEL, [0.31, my - 0.1, wall + 0.1], [0.325, my - 0.13, wall + 0.1], [0.315, my - 0.155, wall + 0.095]).tube(0.008, 0.008, 0.004, STEEL, [0.315, my - 0.16, wall + 0.095], true, 12);
-  return m.done();
 }
 
+const UP = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion(), show = (id: string, on: boolean) => { const s = rig?.get(id); if (s) s.on = on; };
 let cleaned: THREE.Scene | null = null, spilled = false;
-/** every frame: meters turn while a flat draws current, the lamp glows, drinks run out */
+/** every frame: meters turn while a flat draws current, drinks run out */
 export function frameProps(c: Ctx, dt: number): void {
   const w = c.world as WorldX, scene = c.render?.scene;
   if (scene && cleaned !== scene) { cleaned = scene; for (const o of scene.children) if (o.name.startsWith('stud-')) o.visible = false; } // cabinetMesh draws them
-  if (c.state.phase !== 'paused') for (const d of discs) d.mesh.rotation.y += Math.min(dt, 0.1) * Math.min(2, c.circuit.lamp(d.flat)) * 2.4;
-  const show = (id: string, on: boolean) => { const f = live.get(`${id}:fill`); if (f) f.visible = on; };
-  show('glass', w.glassFull); show('tea', w.teaFull);
-  spilled = c.state.time > 1 && (spilled || !!w.puddle); show('bucket', !spilled);
-  const bulb = live.get('test-lamp:bulb')?.material as THREE.MeshStandardMaterial | undefined;
-  if (bulb?.emissive) { bulb.emissive.set(0xffa030); bulb.emissiveIntensity = Math.min(4, w.testLamp * 2.5); }
+  if (c.state.phase !== 'paused') for (const d of discs) d.slot.quaternion.multiply(turn.setFromAxisAngle(UP, Math.min(dt, 0.1) * Math.min(2, c.circuit.lamp(d.flat)) * 2.4)).normalize();
+    show('glass:fill', w.glassFull); show('tea:fill', w.teaFull);
+  spilled = c.state.time > 1 && (spilled || !!w.puddle); show('bucket:fill', !spilled);
 }

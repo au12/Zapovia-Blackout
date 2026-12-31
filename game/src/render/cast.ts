@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+// @ts-expect-error three ships no types for this file
+import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { RagdomSkinSource, type RagdomSkin } from 'ragdom/three';
 import type { ActorId, Ctx, FlatId, NpcView, Side } from '../contract';
 import { ROOM } from '../layout';
 import type { NpcViewX } from '../npc/types';
 import { activeMode } from '../camera/index';
+import { SHADOW } from './batch';
 import { dress, type Kit } from './costume';
 
 /**
@@ -21,22 +24,41 @@ interface Hand { bone: number; inv: THREE.Matrix4; fingers: Finger[]; curl: numb
 interface Actor {
   id: ActorId; character: any; skin: RagdomSkin; kit: Kit; face: THREE.SkinnedMesh; hands: Record<Side, Hand>;
   full: THREE.BufferGeometry; headless: THREE.BufferGeometry; headParts: THREE.Object3D[]; hidden: boolean;
+  /** where he is, for culling */ ball: THREE.Sphere; pelvis: THREE.Matrix4; /** lighter meshes for the fisheye's wide picture */ light: { mesh: THREE.Mesh; full: THREE.BufferGeometry; less: THREE.BufferGeometry }[]; extra: THREE.BufferGeometry[]; shade: THREE.SkinnedMesh;
   talk: number; mouth: number; anger: number;
 }
 
 const m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4(), chain = new THREE.Matrix4(), hm = new THREE.Matrix4();
 const ease = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
 
-export interface Cast { frame(alpha: number, dt: number): void; dispose(): void }
+/** fewer triangles over the same vertices */
+function thin(index: ArrayLike<number>, pos: Float32Array, want: number, error: number): Uint32Array { return MeshoptSimplifier.simplify(Uint32Array.from(index), pos, 3, Math.floor(want) * 3, error)[0] as Uint32Array; }
+const floats = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): Float32Array => { const r = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { r[i * 3] = a.getX(i); r[i * 3 + 1] = a.getY(i); r[i * 3 + 2] = a.getZ(i); } return r; };
+/** One light body for the lamps to see: skin, clothes and hats together, position only. */
+function shadowOf(skin: RagdomSkin, kit: Kit, want: number, collar: number): THREE.SkinnedMesh {
+  const pos: number[] = [], si: number[] = [], sw: number[] = [], idx: number[] = [];
+  const add = (g: THREE.BufferGeometry, bone: number) => { const at = pos.length / 3, p = g.attributes.position!, x = g.index, a = g.attributes.skinIndex, b = g.attributes.skinWeight; for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); for (let k = 0; k < 4; k++) { si.push(bone < 0 ? a!.getComponent(i, k) : k ? 0 : bone); sw.push(bone < 0 ? b!.getComponent(i, k) : k ? 0 : 1); } } for (let i = 0, n = x?.count ?? p.count; i < n; i++) idx.push(at + (x ? x.getX(i) : i)); };
+  for (const o of skin.object.children) { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && m.visible && m.castShadow) add(m.geometry, -1); } for (const r of kit.rigid) add(r.geo, r.bone);
+  // what is above the collar comes last, so that the bodycam can leave it out of the light on the panel
+  const all = thin(idx, new Float32Array(pos), want, 0.02), less: number[] = [], top: number[] = []; for (let i = 0; i < all.length; i += 3) (Math.max(pos[all[i]! * 3 + 1]!, pos[all[i + 1]! * 3 + 1]!, pos[all[i + 2]! * 3 + 1]!) > collar ? top : less).push(all[i]!, all[i + 1]!, all[i + 2]!);
+  const low = less.length; less.push(...top); const to = new Map<number, number>(), P: number[] = [], I: number[] = [], W: number[] = [];
+  const index = less.map((i) => { let n = to.get(i); if (n === undefined) { to.set(i, (n = to.size)); P.push(pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!); for (let k = 0; k < 4; k++) { I.push(si[i * 4 + k]!); W.push(sw[i * 4 + k]!); } } return n; });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(I, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(W, 4)); g.setIndex(index);
+  const o = new THREE.SkinnedMesh(g, SHADE); o.bind(skin.meshes[0]!.skeleton, new THREE.Matrix4()); o.castShadow = true; o.layers.set(SHADOW); o.name = 'shadow'; o.userData.low = low; return o;
+}
+const SHADE = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+
+export interface Cast { /** lighter people while the fisheye's wide picture is drawn */ wide(on: boolean): void; frame(alpha: number, dt: number): void; dispose(): void }
 
 /** Resolves when the people are loaded (or failed to). */
-export async function createCast(ctx: Ctx, scene: THREE.Scene): Promise<Cast> {
+export async function createCast(ctx: Ctx, scene: THREE.Scene, progress?: (part: number) => void): Promise<Cast> {
   const loader = new GLTFLoader(), models = new Map<Model, THREE.Object3D>();
   const sources = new Map<string, { def: any; source: RagdomSkinSource; morphs: THREE.BufferAttribute[]; names: string[] }>();
   const actors = new Map<ActorId, Actor>();
   let t = 0, gone = false;
 
-  await Promise.all([...new Set(Object.values(MODEL))].map((name) => loader.loadAsync(`models/${name}.glb`).then((g) => { models.set(name, g.scene); }, (e) => console.error(`cast: ${name}`, e))));
+  let got = 0; const names = [...new Set(Object.values(MODEL))];
+  await Promise.all([MeshoptSimplifier.ready, ...names.map((name) => loader.loadAsync(`models/${name}.glb`).then((g) => { models.set(name, g.scene); }, (e) => console.error(`cast: ${name}`, e)).then(() => progress?.(++got / names.length)))]);
 
   /** Fit one model to one rig, and carry the face shapes over, which ragdom's binding drops. */
   function sourceFor(name: Model, root: THREE.Object3D, def: any) {
@@ -67,7 +89,7 @@ export async function createCast(ctx: Ctx, scene: THREE.Scene): Promise<Cast> {
     const root = models.get(MODEL[id]); if (!root) return null;
     const { source, morphs, names } = sourceFor(MODEL[id], root, character.rig.def);
     const skin = source.instantiate(character, { parent: scene });
-    skin.object.name = `cast:${id}`;
+    skin.object.name = `cast:${id}`; for (const m of skin.meshes) m.skeleton = skin.meshes[0]!.skeleton; // one set of bones to upload
     const bone = (n: string) => source.boneNames.indexOf(n);
     const face = skin.meshes.find((m) => (m.material as THREE.Material).name === 'base') ?? skin.meshes[0]!;
     // own geometry, so that face shapes and the headless index belong to this actor
@@ -93,10 +115,16 @@ export async function createCast(ctx: Ctx, scene: THREE.Scene): Promise<Cast> {
       }).filter((f): f is Finger => !!f);
       return { bone: b, inv: rest(b).invert(), fingers, curl: 0.2 };
     };
-    return { id, character, skin, kit, face, hands: { L: hand('l'), R: hand('r') }, full, headless, headParts, hidden: false, talk: 0, mouth: 0, anger: 0 };
+    // culled as a ball around the pelvis; the shadow is one light mesh
+    const ball = new THREE.Sphere(new THREE.Vector3(), 1.45), light: Actor['light'] = [], shade = shadowOf(skin, kit, 3200, new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(skin.fit.fitWorld, bone('neck_01') * 16)).y - 0.17); skin.object.add(shade);
+    for (const o of skin.object.children) { const m = o as THREE.SkinnedMesh; if (!m.isSkinnedMesh) continue; m.frustumCulled = true; m.boundingSphere = ball; if (m === shade) continue; m.castShadow = false;
+      const n = (m.geometry.index?.count ?? 0) / 3; if (id === 'hero' || !m.visible || n < 1200) continue;
+      const less = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(m.geometry.attributes)) less.setAttribute(k, a); less.morphAttributes = m.geometry.morphAttributes; less.morphTargetsRelative = m.geometry.morphTargetsRelative;
+      less.setIndex(new THREE.BufferAttribute(thin(m.geometry.index!.array, floats(m.geometry.attributes.position!), n * 0.4, 0.02), 1)); light.push({ mesh: m, full: m.geometry, less }); }
+    return { ball, shade, pelvis: skin.bones[bone('pelvis')]!.matrixWorld, light, extra: [shade.geometry, ...light.map((l) => l.less)], id, character, skin, kit, face, hands: { L: hand('l'), R: hand('r') }, full, headless, headParts, hidden: false, talk: 0, mouth: 0, anger: 0 };
   }
 
-  function drop(a: Actor) { a.kit.dispose(); a.skin.dispose(); a.full.dispose(); a.headless.dispose(); }
+  function drop(a: Actor) { for (const g of a.extra) g.dispose(); a.kit.dispose(); a.skin.dispose(); a.full.dispose(); a.headless.dispose(); }
 
   function curl(a: Actor, h: Hand, want: number, dt: number) {
     h.curl = ease(h.curl, want, 14, dt);
@@ -136,11 +164,12 @@ export async function createCast(ctx: Ctx, scene: THREE.Scene): Promise<Cast> {
     let a = actors.get(id) ?? null;
     if (a && a.character !== character) { drop(a); actors.delete(id); a = null; }
     if (!a) { a = make(id, character); if (!a) return null; actors.set(id, a); character.sample?.(1); }
-    a.skin.visible = visible; a.kit.root.visible = visible;
+    a.skin.visible = visible; a.kit.root.visible = visible; a.ball.center.setFromMatrixPosition(a.pelvis);
     return a;
   }
 
   return {
+    wide(on) { for (const a of actors.values()) if (a.skin.visible) for (const l of a.light) l.mesh.geometry = on ? l.less : l.full; },
     frame(_alpha, dt) {
       if (gone) return;
       dt = Math.min(dt, 0.1); t += dt;
@@ -150,7 +179,7 @@ export async function createCast(ctx: Ctx, scene: THREE.Scene): Promise<Cast> {
         curl(h, h.hands.L, closed('L'), dt); curl(h, h.hands.R, closed('R'), dt);
         express(h, 0, ctx.hero.fallen ? 0.6 : 0, dt, 1); h.kit.frame();
         const hide = activeMode(ctx) === 'bodycam';
-        if (hide !== h.hidden) { h.hidden = hide; h.kit.bodycam(hide); h.face.geometry = hide ? h.headless : h.full; for (const o of h.headParts) o.visible = !hide; }
+        if (hide !== h.hidden) { h.hidden = hide; h.kit.bodycam(hide); h.shade.geometry.setDrawRange(0, hide ? h.shade.userData.low : Infinity); h.face.geometry = hide ? h.headless : h.full; for (const o of h.headParts) o.visible = !hide; }
       }
       for (const n of ctx.npc.list() as (NpcView & Partial<NpcViewX>)[]) {
         const a = frameActor(n.id, n.character, n.visible && !indoors(n), dt); if (!a) continue;

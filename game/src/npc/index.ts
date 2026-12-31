@@ -146,7 +146,7 @@ export function createNpc(): Module & NpcX {
     name: 'npc',
     init(ctx) {
       c = ctx; sim = c.sim as SimX; w = new Town(c); w.nav = new Nav(sim); cop = new Officer(w); w.onSummon = () => { cop.reset(); cop.state = 'coming'; };
-      w.minds = PEOPLE.map((p, i) => new Mind(p, new NpcBody(sim, p.id, atDoor(p.flat, -1.05), DOORS[p.flat].yaw, 11 + i * 7)));
+      w.minds = PEOPLE.map((p, i) => new Mind(p, new NpcBody(sim, p.id, atDoor(p.flat, -1.3), DOORS[p.flat].yaw, 11 + i * 7)));
       sim.addStatic({ shape: { box: [1.5, 0.1, 1.5] }, pos: [PARK[0], -0.1, 0], tag: 'floor' });
       w.officer = new NpcBody(sim, 'officer', PARK, 0, 41);
       for (const b of [...w.minds.map((m) => m.body), w.officer]) b.claim = () => share(b);
@@ -180,6 +180,7 @@ export function createNpc(): Module & NpcX {
         if (m.task && m.body.steady && live) {
           m.taskT += dt; const r = m.taskT > m.task.max ? 'done' : m.task.step(dt, m.taskT);
           if (r !== 'run') finish(m, r === 'fail'); else m.mood = m.task.mood;
+          w.clearView(m);
         } else if (!live) m.body.stand();
         if (!m.task) m.mood = m.body.steady ? 'calm' : 'resigned';
         emitMood(m.id, m.mood); doors(m);

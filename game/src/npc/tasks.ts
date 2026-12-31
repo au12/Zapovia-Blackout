@@ -10,7 +10,7 @@ export const CALL_SEC = 9;
 const AT_PANEL: Vec3 = [PANEL.pos[0] + 0.25, 0, ROOM.minZ + 0.62];
 const ERRANDS: Record<Neighbor, { at: Vec3; gesture: 'hips' | 'film' | 'fold' | 'point' }[]> = {
   valya: [{ at: [-2.6, 0, 1.5], gesture: 'hips' }, { at: [-0.4, 0, 1.6], gesture: 'fold' }],
-  tikhon: [{ at: [1.9, 0, 1.6], gesture: 'fold' }, { at: [2.9, 0, -0.6], gesture: 'hips' }],
+  tikhon: [{ at: [1.9, 0, 1.6], gesture: 'fold' }, { at: [2.4, 0, 0.1], gesture: 'hips' }],
   olga: [{ at: [-2.7, 0, 1.6], gesture: 'film' }, { at: [2.9, 0, 1.5], gesture: 'film' }],
 };
 const hot = (m: Mind, a: ActorId): number => m.grudge[a] / 100;
@@ -25,9 +25,9 @@ export function options(w: Town, m: Mind): Task[] {
   const others = w.minds.filter((o) => o !== m);
 
   /* life goes on */
-  { let n = 0, side = 0, d = 1.05, idle = 0;
+  { let n = 0, side = 0, d = 1.3, idle = 0;
     add({ id: 'home', mood: 'calm', score: 12, max: 14 + c.rng() * 8, step(dt, t) {
-      if (n === 0 || t > n) { n = t + 4 + c.rng() * 5; d = 0.85 + c.rng() * 0.5; side = (c.rng() - 0.5) * 0.3; idle = c.rng(); }
+      if (n === 0 || t > n) { n = t + 4 + c.rng() * 5; d = 1.2 + c.rng() * 0.25; /* clear of the door's swing */ side = (c.rng() - 0.5) * 0.3; idle = c.rng(); }
       w.pose(m, m.candle ? 'candle' : idle < 0.35 ? 'fold' : idle < 0.6 ? 'hips' : 'none');
       const r = w.go(m, w.home(m, d, side), 0.15, dt);
       if (r === 'there') { b.stand(DOORS[f].yaw + (idle - 0.5) * 2); if (lvl >= 1 && m.grudge.hero > 8) w.bark(m.id, 'mutter', hot(m, 'hero') * 0.6, 9); }

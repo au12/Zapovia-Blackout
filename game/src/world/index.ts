@@ -38,6 +38,7 @@ export function createWorld(): Module & WorldX {
     };
     if (def.id === 'test-lamp') it.tip = () => k.at(body, [0, 0.11, 0]);
     if (def.id === 'bottle') Object.assign(it, { drink: 'vodka' });
+    if (['bottle', 'glass', 'tea'].includes(def.id)) it.tool = true; // held firmly: it does not dangle
     if (def.id === 'glass') { Object.defineProperty(it, 'drink', { get: () => (full ? 'vodka' : null) }); it.onDrink = () => { full = false; }; }
     if (def.id === 'tea') { Object.defineProperty(it, 'drink', { get: () => (tea ? 'tea' : null) }); it.onDrink = () => { tea = false; teaT = 0; }; }
     k.add(it);
