@@ -1,0 +1,1 @@
+var e=new WeakMap;function t(t){e.set(t.state,t.sim.time)}function n(t){return e.get(t.state)??null}export{t as n,n as t};
