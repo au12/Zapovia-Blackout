@@ -58,10 +58,9 @@ export class Nav {
     const from = this.snap(a), to = this.snap(b), S = this.cell(from), G = this.cell(to);
     if (this.clear(from, to, avoid)) return [to];
     const g = new Float32Array(NX * NZ).fill(Infinity), came = new Int32Array(NX * NZ).fill(-1), open: [number, number][] = [[0, S]], goal = this.center(G);
-    g[S] = 0;
+    const done = new Uint8Array(NX * NZ); g[S] = 0;
     while (open.length) {
-      let k = 0; for (let i = 1; i < open.length; i++) if (open[i]![0] < open[k]![0]) k = i;
-      const cur = open[k]![1]; open[k] = open[open.length - 1]!; open.pop();
+      const cur = pop(open); if (done[cur]) continue; done[cur] = 1;
       if (cur === G) break;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dz) continue;
@@ -71,7 +70,7 @@ export class Nav {
         let cost = Math.hypot(dx, dz) * C;
         for (const o of avoid) { const d = flat(o, c); if (d < 0.95) cost += (0.95 - d) * 3; }
         const t = g[cur]! + cost;
-        if (t < g[n]! - 1e-6) { g[n] = t; came[n] = cur; open.push([t + flat(c, goal), n]); }
+        if (t < g[n]! - 1e-6) { g[n] = t; came[n] = cur; push(open, [t + flat(c, goal), n]); }
       }
     }
     if (g[G] === Infinity) return null;
@@ -81,4 +80,9 @@ export class Nav {
     for (let i = 0; i < raw.length;) { let j = raw.length - 1; while (j > i && !this.clear(at, raw[j]!, avoid)) j--; out.push(raw[j]!); at = raw[j]!; i = j + 1; }
     return out;
   }
+}
+/** binary heap, cheapest first */
+function push(h: [number, number][], x: [number, number]): void { let i = h.length; h.push(x); while (i) { const p = (i - 1) >> 1; if (h[p]![0] <= x[0]) break; h[i] = h[p]!; i = p; } h[i] = x; }
+function pop(h: [number, number][]): number {
+  const top = h[0]!, x = h.pop()!; if (h.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= h.length) break; if (c + 1 < h.length && h[c + 1]![0] < h[c]![0]) c++; if (h[c]![0] >= x[0]) break; h[i] = h[c]!; i = c; } h[i] = x; } return top[1];
 }

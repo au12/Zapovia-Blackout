@@ -53,12 +53,12 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
   const capture = () => {
     const hide = scene.children.filter((o) => o.visible && /^(cast|costume)/.test(o.name)), cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), cc = new THREE.CubeCamera(0.05, 30, cube); cc.position.set(0.1, 1.35, 0.1);
     for (const o of hide) o.visible = false; const soft = land.south.visible; land.south.visible = true; scene.add(cc); cc.updateMatrixWorld(true); cc.update(renderer, scene); scene.remove(cc); land.south.visible = soft; for (const o of hide) o.visible = true;
-    const g = new THREE.PMREMGenerator(renderer), t = g.fromCubemap(cube.texture); g.dispose(); cube.dispose(); room?.dispose(); room = t; scene.environment = t.texture; uLight.uRoom.value = 0.9 / Math.max(1e-3, BULB_CD * 0.72 * 0.7 * baked.level(BULB, 0, 1.25, 0));
+    const g = new THREE.PMREMGenerator(renderer), t = g.fromCubemap(cube.texture); g.dispose(); cube.dispose(); room?.dispose(); room = t; scene.environment = t.texture; uLight.uRoom.value = 0.9 / Math.max(1e-3, BULB_CD * 0.6 * 0.75 * baked.level(BULB, 0, 1.25, 0));
   };
   scene.environmentIntensity = 1;
 
   // Light: the bulb, his headlamp and two loose lamps lent to whatever glows most. Everything they bounce is baked (light.ts). Never more lamps, so shaders never rebuild.
-  const warm = new THREE.Color(0xffe2c0), torch = new THREE.Color(0xdfeaff);
+  const warm = new THREE.Color(0xffe9d2), torch = new THREE.Color(0xdfeaff);
   const lamp = new THREE.SpotLight(warm, 0, 0, 1.42, 0.12, 2); lamp.position.copy(land.bulb.position); lamp.target.position.set(0.35, 0, 0.25); lamp.castShadow = true; lamp.shadow.bias = -0.0004; lamp.shadow.normalBias = 0.02; lamp.shadow.camera.near = 0.12; lamp.shadow.radius = 4; scene.add(lamp, lamp.target);
   const head = new THREE.SpotLight(torch, 0, 0, 0.56, 1, 1.5); head.castShadow = true; head.shadow.bias = -0.0005; head.shadow.normalBias = 0.015; head.shadow.camera.near = 0.1; head.shadow.radius = 2; scene.add(head, head.target);
   for (const l of [lamp, head]) { l.shadow.camera.layers.set(SHADOW); l.shadow.autoUpdate = false; } bulbGlow.value.set(0, 0, 0, 0); uLight.uBulbPos.value.copy(land.bulb.position);
@@ -95,7 +95,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
   const v = new THREE.Vector3(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), R = new THREE.Vector3(), U = new THREE.Vector3(), F = new THREE.Vector3();
   /** how strong each baked lamp is right now */
   function mood(bright: number, still = false): void {
-    baked.now[BULB]!.copy(warm).multiplyScalar(BULB_CD * bright * 0.72); baked.now[OUTSIDE]!.setRGB(0.95, 1.0, 1.15);
+    baked.now[BULB]!.copy(warm).multiplyScalar(BULB_CD * bright * 0.6); baked.now[OUTSIDE]!.setRGB(0.95, 1.0, 1.15).multiplyScalar(still ? 1 : 1 + 0.9 * (1 - power));
     for (const f of land.flats) { const id = f.flat as keyof typeof FLAT; if (!(id in FLAT)) continue; const k = still ? 0 : f.now, open = still ? 0 : c.world.doorOpen(f.flat); baked.now[FLAT[id]]!.copy(f.tint).multiplyScalar(9.5 * k * open * (2 - open)); baked.now[PANE[id]]!.copy(f.tint).multiplyScalar(2.4 * k); }
     baked.update(renderer);
   }
@@ -177,7 +177,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
     },
     reset() { sparks.clear(); smoke.clear(); sparkT = shockT = 0; },
     frame(alpha: number, dt: number) {
-      if (lost) return; const step = Math.min(dt, 0.1); time += step;
+      if (lost) return; const step = Math.max(0, Math.min(dt, 0.1)); time += step;
       if (wanted !== c.settings.quality) { wanted = c.settings.quality; quality(); }
       if (auto && c.state.phase === 'play' && auto.add(dt)) setLevel(LADDER[auto.rung]!.tier); // before drawing: resizing clears the canvas
       for (const [id, m] of bound) if (c.sim.has(id)) c.sim.renderPose(id, alpha, m.position, m.quaternion);

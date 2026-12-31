@@ -1,7 +1,6 @@
 /** Every sound in the game as a recipe. Works the same in a live and in an offline AudioContext. Times are absolute context seconds. */
-export type Voice = 'hero' | 'valya' | 'tikhon' | 'olga' | 'officer' | 'professor' | 'dispatcher';
 export type Material = 'metal' | 'glass' | 'china' | 'wood' | 'soft';
-export interface Params { power?: number; material?: Material; voice?: Voice; text?: string; anger?: number; sec?: number; stage?: number; which?: number }
+export interface Params { power?: number; material?: Material; which?: number }
 /** builds the sound into `out` at `t` and returns its length in seconds */
 export type Recipe = (s: Synth, out: AudioNode, t: number, p: Params) => number;
 
@@ -39,58 +38,6 @@ const MODES: Record<Material, number[][]> = {
   soft: [[95, 0.8, 0.09], [170, 0.3, 0.05]],
 };
 
-/* ---------- voices ---------- */
-interface Throat { hz: number; size: number; pace: number; level: number; wave: OscillatorType; shake: number; top: number }
-const THROAT: Record<Voice, Throat> = {
-  hero: { hz: 98, size: 0.92, pace: 3.9, level: 0.8, wave: 'sawtooth', shake: 3, top: 1500 },
-  valya: { hz: 215, size: 1.13, pace: 5.4, level: 1, wave: 'sawtooth', shake: 5, top: 3400 },
-  tikhon: { hz: 135, size: 0.98, pace: 4.1, level: 0.95, wave: 'sawtooth', shake: 9, top: 2800 },
-  olga: { hz: 262, size: 1.2, pace: 6, level: 0.95, wave: 'sawtooth', shake: 4, top: 3600 },
-  officer: { hz: 108, size: 0.95, pace: 4.4, level: 1.05, wave: 'square', shake: 2, top: 2600 },
-  professor: { hz: 150, size: 1.02, pace: 4.3, level: 0.9, wave: 'triangle', shake: 7, top: 2400 },
-  dispatcher: { hz: 195, size: 1.1, pace: 5, level: 0.8, wave: 'square', shake: 2, top: 2600 },
-};
-const VOWEL: Record<string, [number, number, number]> = { a: [740, 1200, 2500], e: [500, 1750, 2500], i: [310, 2150, 2900], o: [480, 860, 2400], u: [340, 800, 2250], y: [330, 1500, 2350] };
-/** other vowels than the text has, so that nobody hears the real words */
-const SWAP: Record<string, string> = { a: 'o', e: 'a', i: 'e', o: 'u', u: 'y', y: 'i' };
-export interface Syllable { vowel: string; onset: string; strong: boolean; gap: number }
-export function syllables(text: string): Syllable[] {
-  const out: Syllable[] = [];
-  for (const raw of text.replace(/\d+/g, 'nana').split(/[\s\u2014-]+/)) {
-    const w = raw.toLowerCase().replace(/[^a-z]/g, ''); if (!w) continue;
-    const v = [...w.matchAll(/[aeiouy]+/g)]; if (v.length > 1 && /[^aeiouyl]e$/.test(w)) v.pop();
-    const n = Math.max(1, v.length), loud = raw.length > 1 && raw === raw.toUpperCase();
-    for (let i = 0; i < n; i++) { const m = v[i], at = m?.index ?? 0; out.push({ vowel: m ? m[0][0]! : 'y', onset: w[Math.max(0, at - 1)]!, strong: loud || (i === 0 && w.length > 3), gap: 0 }); }
-    out[out.length - 1]!.gap = /[.!?;:]/.test(raw) ? 0.2 : /,/.test(raw) ? 0.12 : 0.03;
-  }
-  return out;
-}
-export const speak: Recipe = (s, out, t, p) => {
-  const who = p.voice ?? 'hero', h = THROAT[who], anger = Math.max(0, Math.min(1, p.anger ?? 0)), text = p.text ?? '', list = syllables(text); if (!list.length) return 0;
-  const mumble = who === 'hero', each = 1 / (h.pace * (1 + 0.45 * anger) * (mumble ? 1 - 0.07 * (p.stage ?? 0) : 1));
-  const want = list.reduce((a, x) => a + each * (x.strong ? 1.15 : 0.95) + x.gap, 0), k = Math.min(1, ((p.sec ?? 9) * 0.95) / want), len = want * k;
-  const level = h.level * (0.95 + 0.6 * anger), base = h.hz * (1 + 0.38 * anger), asks = /\?\s*$/.test(text), cries = /!\s*$/.test(text);
-  const end = s.filter(s.gain(out, level), 'lowpass', h.top * (1 + 0.25 * anger), 0.5), amp = s.gain(end, 0), a = amp.gain, bands = [0, 1, 2].map((i) => s.filter(s.gain(amp, [1, 0.75, 0.4][i]), 'bandpass', 500, [5, 8, 10][i]));
-  const low = s.filter(s.gain(amp, mumble ? 0.35 : 0.12), 'lowpass', 260 * h.size), src = s.gain(low, h.wave === 'triangle' ? 1.5 : 0.8); for (const b of bands) src.connect(b);
-  const o = s.osc(src, h.wave, base, t, len + 0.1), depth = s.ac.createGain();
-  depth.gain.value = h.shake * 4; depth.connect(o.detune); s.osc(depth, 'sine', 5.2 + anger, t, len + 0.1);
-  a.setValueAtTime(0, t);
-  let at = t;
-  list.forEach((x, i) => {
-    const d = each * (x.strong ? 1.15 : 0.95) * k, f = VOWEL[SWAP[x.vowel] ?? 'a']!, u = i / Math.max(1, list.length - 1);
-    const tune = 1 + 0.12 * (1 - u) + (x.strong ? 0.1 + 0.12 * anger : 0) + (s.rnd() - 0.5) * (mumble ? 0.07 : 0.14) + (i === list.length - 1 ? (asks ? 0.35 : cries ? 0.15 : -0.12) : 0);
-    o.frequency.setTargetAtTime(base * tune, at, mumble ? 0.05 : 0.025);
-    bands.forEach((b, j) => b.frequency.setTargetAtTime(Math.min(f[j]! * h.size, 3600), at, mumble ? 0.045 : 0.022));
-    const top = x.strong ? 1 : 0.72, soft = 'mnlrwy'.includes(x.onset);
-    a.linearRampToValueAtTime(soft ? 0.3 * top : 0.02, at + 0.012); a.linearRampToValueAtTime(top, at + Math.min(0.05, d * 0.3)); a.setValueAtTime(top * 0.95, at + d * 0.65); a.linearRampToValueAtTime(x.gap > 0.04 ? 0 : 0.18, at + d);
-    const q = (mumble ? 0.35 : 1) * (0.8 + 0.4 * anger);
-    if ('szcxj'.includes(x.onset)) s.puff(end, at, 'bandpass', 3300, 1.6, 0.16 * q, 0.02, 0.07); else if ('tkpbdgq'.includes(x.onset)) s.puff(end, at, 'bandpass', x.onset === 'p' || x.onset === 'b' ? 700 : 1900, 1.2, 0.3 * q, 0.002, 0.03); else if ('fhv'.includes(x.onset)) s.puff(end, at, 'bandpass', 1500, 0.8, 0.12 * q, 0.02, 0.06);
-    at += d + x.gap * k; if (x.gap > 0.04) a.setValueAtTime(0, at - 0.001);
-  });
-  a.linearRampToValueAtTime(0, at + 0.03);
-  return len + 0.12;
-};
-
 /* ---------- things ---------- */
 const boom = (s: Synth, out: AudioNode, t: number, f: number, g: number, d: number) => s.tone(out, t, 'sine', f, f * 0.45, g, 0.002, d);
 const click = (s: Synth, out: AudioNode, t: number, f: number, g: number, d = 0.02) => s.puff(out, t, 'bandpass', f, 1.4, g, 0.001, d);
@@ -114,15 +61,19 @@ const smash = (s: Synth, out: AudioNode, t: number, m: Material, g: number): num
 };
 
 export const SOUNDS = {
-  speak,
   /** the cue to press the next key: short, dry, always the clearest thing in the room */
   step(s, out, t, p) {
-    const g = 0.75 + 0.2 * (p.power ?? 0.5), k = p.which ? 1.1 : 0.94;
-    boom(s, out, t, 185 * k, 1.2 * g, 0.075); s.ring(out, t, 1.1 * g, [[430 * k, 0.7, 0.05], [940 * k, 0.45, 0.03]]); s.puff(out, t, 'bandpass', 1100 * k, 0.6, 2 * g, 0.001, 0.035); click(s, out, t + 0.002, 2100 * k, 1.1 * g, 0.014); return 0.1;
+    const g = 0.7 + 0.25 * (p.power ?? 0.5), k = (p.which ? 1.08 : 0.95) * s.vary(1, 0.05), roll = 0.045 + 0.02 * s.rnd();
+    boom(s, out, t, 150 * k, 1.15 * g, 0.09); s.ring(out, t, 0.9 * g, [[390 * k, 0.7, 0.045], [870 * k, 0.4, 0.03]]); s.puff(out, t, 'bandpass', 1050 * k, 0.6, 1.8 * g, 0.001, 0.03); click(s, out, t + 0.002, 2300 * k, 0.9 * g, 0.012);
+    s.puff(out, t + roll, 'lowpass', 900 * k, 0.7, 0.55 * g, 0.004, 0.05); s.puff(out, t + roll, 'bandpass', 3100, 0.8, 0.13 * g, 0.012, 0.07); s.puff(out, t + 0.09, 'bandpass', 1500, 0.5, 0.05, 0.04, 0.09); return 0.24;
   },
+  /** neighbors: 0 slippers, 1 boots */
+  shuffle(s, out, t, p) { const boots = p.which === 1, g = p.power ?? 0.5; if (boots) { boom(s, out, t, 130, 0.7 * g, 0.08); s.puff(out, t, 'bandpass', 950, 0.7, 0.8 * g, 0.001, 0.03); s.ring(out, t + 0.03, 0.06, [[3300, 0.4, 0.06]]); return 0.16; } s.puff(out, t, 'bandpass', 1700, 0.5, 0.22 * g, 0.03, 0.08); s.puff(out, t + 0.07, 'lowpass', 520, 0.7, 0.4 * g, 0.004, 0.05); return 0.18; },
+  cloth(s, out, t, p) { const g = p.power ?? 0.5; s.puff(out, t, 'bandpass', s.vary(2100, 0.2), 0.5, 0.2 * g, 0.05, 0.12); s.puff(out, t + 0.08, 'bandpass', 1300, 0.6, 0.13 * g, 0.03, 0.09); return 0.25; },
   fall(s, out, t, p) {
-    const g = 0.7 + 0.3 * (p.power ?? 0.5); boom(s, out, t, 115, g, 0.28); s.puff(out, t, 'lowpass', 520, 0.7, g, 0.002, 0.13);
-    boom(s, out, t + 0.13, 135, 0.6 * g, 0.16); s.puff(out, t + 0.13, 'lowpass', 750, 0.7, 0.6 * g, 0.002, 0.08); s.ring(out, t + 0.02, 0.12, MODES.metal, 0.8); return 0.62;
+    const g = 0.7 + 0.3 * (p.power ?? 0.5); boom(s, out, t, 98, 1.1 * g, 0.3); s.puff(out, t, 'lowpass', 430, 0.7, 1.1 * g, 0.003, 0.15); s.puff(out, t, 'bandpass', 1900, 0.5, 0.25 * g, 0.01, 0.16);
+    boom(s, out, t + 0.12, 125, 0.7 * g, 0.18); s.puff(out, t + 0.12, 'lowpass', 700, 0.7, 0.6 * g, 0.002, 0.09); boom(s, out, t + 0.27, 150, 0.35 * g, 0.09);
+    for (const [x, k] of [[0.06, 1], [0.17, 1.3], [0.29, 0.9]] as const) s.ring(out, t + x, 0.1, MODES.metal, k * s.vary(1, 0.1)); return 0.75;
   },
   hit(s, out, t, p) {
     const m = p.material ?? 'wood', w = Math.max(0.05, Math.min(1, p.power ?? 0.5)), k = s.vary(1.12 - 0.24 * w, 0.06);
@@ -161,6 +112,29 @@ export const SOUNDS = {
   lightOn(s, out, t) { s.ring(out, t, 0.4, [[1650, 0.5, 0.09], [2700, 0.2, 0.05]]); click(s, out, t, 1500, 0.25); return 0.12; },
   lightOff(s, out, t) { s.tone(out, t, 'sawtooth', 100, 32, 0.22, 0.004, 0.35); s.ring(out, t, 0.3, [[1100, 0.5, 0.08]]); return 0.38; },
   stamp(s, out, t) { boom(s, out, t, 135, 1.2, 0.15); s.puff(out, t, 'lowpass', 1800, 0.7, 1.6, 0.001, 0.045); s.ring(out, t, 0.4, MODES.wood, 1.2); click(s, out, t + 0.085, 1500, 0.2); return 0.2; },
+  /* the pointless and wonderful */
+  accordion(s, out, t, p) { const lp = s.filter(out, 'lowpass', 2300), up = s.rnd() > 0.5, d = 0.75; for (const n of up ? [57, 64, 69, 72] : [55, 62, 67, 71]) { const v = s.gain(lp, 0); v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(0.11 + 0.05 * (p.power ?? 0.5), t + 0.12); v.gain.setTargetAtTime(0, t + 0.45, 0.1); for (const c of [-13, 12]) { const o = s.osc(v, 'square', 440 * 2 ** ((n - 69) / 12), t, d + 0.3); o.detune.setValueAtTime(c - 60, t); o.detune.linearRampToValueAtTime(c, t + 0.15); o.detune.linearRampToValueAtTime(c - 90, t + d); } } s.puff(out, t, 'bandpass', 700, 0.6, 0.25, 0.15, 0.6); return 1.1; },
+  song(s, out, t) { const q = 0.21; for (const [i, n] of [69, 72, 76, 74, 72, 71, 72, 69, 68, 71, 69].entries()) { const at = t + i * q, l = i === 10 ? 0.7 : 0.19, v = s.gain(s.filter(out, 'lowpass', 2600), 0); v.gain.setValueAtTime(0, at); v.gain.linearRampToValueAtTime(0.18, at + 0.03); v.gain.setValueAtTime(0.16, at + l - 0.05); v.gain.linearRampToValueAtTime(0, at + l); for (const c of [-11, 11]) s.osc(v, 'square', 440 * 2 ** ((n - 69) / 12), at, l + 0.02).detune.value = c; if (i % 2 === 0) s.tone(out, at, 'triangle', 110, 110, 0.3, 0.01, 0.2); } return 3; },
+  purr(s, out, t) { for (const [x, d, f] of [[0, 0.8, 26], [0.95, 0.95, 23]] as const) { const v = s.gain(s.filter(out, 'lowpass', 620), 0), a = v.gain; a.setValueAtTime(0, t + x); a.linearRampToValueAtTime(0.6, t + x + 0.15); a.linearRampToValueAtTime(0, t + x + d); const m = s.gain(v, 0.5), l = s.gain(m.gain as unknown as AudioNode, 0.5); s.osc(l, 'sawtooth', f, t + x, d); s.hiss(m, t + x, d); s.osc(s.gain(m, 0.4), 'sawtooth', f * 4, t + x, d); } return 1.95; },
+  yowl(s, out, t) { for (const [f, q, g] of [[950, 5, 1], [1900, 7, 0.6]] as const) { const b = s.filter(out, 'bandpass', f, q), v = s.gain(b, 0), a = v.gain; b.frequency.linearRampToValueAtTime(f * 1.5, t + 0.25); b.frequency.linearRampToValueAtTime(f * 0.8, t + 0.7); a.setValueAtTime(0, t); a.linearRampToValueAtTime(0.75 * g, t + 0.06); a.setValueAtTime(0.7 * g, t + 0.4); a.linearRampToValueAtTime(0, t + 0.75); const o = s.osc(v, 'sawtooth', 430, t, 0.78); o.frequency.exponentialRampToValueAtTime(820, t + 0.22); o.frequency.exponentialRampToValueAtTime(380, t + 0.72); } s.puff(out, t + 0.62, 'highpass', 3000, 0.7, 0.16, 0.03, 0.3); return 1; },
+  flap(s, out, t) { s.tone(out, t, 'sawtooth', 380, 640, 0.05, 0.05, 0.14); s.ring(out, t + 0.2, 0.55, MODES.metal, 0.72); s.puff(out, t + 0.2, 'lowpass', 1200, 0.7, 0.4, 0.001, 0.05); return 0.85; },
+  chute(s, out, t) { s.ring(out, t, 0.5, MODES.metal, 0.7); for (let i = 0, x = 0.1; i < 11; i++, x += 0.13 * (1 - i * 0.045)) { const g = 0.5 * (1 - i / 13), lp = s.filter(out, 'lowpass', 2400 - 180 * i); s.ring(lp, t + x + 0.03 * s.rnd(), g, MODES.metal, 0.5 + 0.35 * s.rnd()); boom(s, lp, t + x, 120, 0.5 * g, 0.08); } return 1.6; },
+  chuteCrash(s, out, t) { const lp = s.filter(out, 'lowpass', 1100); boom(s, lp, t, 70, 1, 0.5); s.puff(lp, t, 'lowpass', 800, 0.7, 0.9, 0.002, 0.3); for (let i = 0; i < 9; i++) s.ring(lp, t + 0.05 + 0.7 * s.rnd() ** 1.4, 0.4 * (1 - i / 12), MODES[i % 3 ? 'metal' : 'glass'], 0.5 + 0.8 * s.rnd()); boom(s, lp, t + 0.62, 95, 0.5, 0.2); s.puff(lp, t + 1.25, 'bandpass', 500, 2, 0.3, 0.03, 0.12); return 1.6; },
+  pram(s, out, t) { for (let i = 0; i < 9; i++) { const x = t + i * (0.21 - 0.008 * i), g = 0.75 - 0.05 * i; boom(s, out, x, 135, g, 0.09); s.ring(out, x, 0.35 * g, MODES.metal, 0.9 + 0.3 * s.rnd()); s.tone(out, x + 0.05, 'triangle', 1500 + 300 * s.rnd(), 1150, 0.07, 0.01, 0.06); } return 1.9; },
+  crash(s, out, t) { boom(s, out, t, 90, 0.9, 0.25); s.puff(out, t, 'lowpass', 1500, 0.7, 0.8, 0.001, 0.12); for (let i = 0; i < 5; i++) s.ring(out, t + 0.09 * i + 0.05 * s.rnd(), 0.5 - 0.08 * i, MODES.metal, 0.7 + 0.6 * s.rnd()); for (let i = 0; i < 6; i++) click(s, out, t + 0.5 + i * 0.09 * (1 + i * 0.12), 2400, 0.16); return 1.5; },
+  paper(s, out, t) { for (let i = 0; i < 4; i++) s.puff(out, t + 0.06 * i + 0.04 * s.rnd(), 'bandpass', 2300 + 1200 * s.rnd(), 0.8, 0.3, 0.012, 0.06); return 0.4; },
+  tear(s, out, t) { const v = s.gain(s.filter(s.filter(out, 'lowpass', 6000), 'bandpass', 2400, 0.7), 0); v.gain.setValueAtTime(0, t); for (let x = 0; x < 0.36; x += 0.009) v.gain.linearRampToValueAtTime((0.2 + 0.7 * s.rnd()) * (0.5 + x), t + x + 0.009); v.gain.linearRampToValueAtTime(0, t + 0.42); s.hiss(v, t, 0.44); s.puff(out, t + 0.48, 'bandpass', 1900, 0.8, 0.2, 0.02, 0.1); return 0.62; },
+  toggle(s, out, t, p) { const k = p.which ? 1 : 0.82; click(s, out, t, 2100 * k, 0.7, 0.014); s.ring(out, t, 0.4, [[720 * k, 0.6, 0.035], [1750 * k, 0.3, 0.02]]); click(s, out, t + 0.02, 1300, 0.35, 0.012); return 0.09; },
+  deadBell(s, out, t) { click(s, out, t, 1500, 0.5, 0.015); s.ring(out, t, 0.3, [[340, 0.6, 0.04]]); click(s, out, t + 0.22, 1150, 0.35, 0.015); return 0.28; },
+  line(s, out, t) { const bp = s.filter(s.filter(out, 'lowpass', 2800), 'highpass', 350), v = s.gain(bp, 0); v.gain.setValueAtTime(0, t); for (const x of [0.05, 1.3, 2.55]) { v.gain.setValueAtTime(0.28, t + x); v.gain.setValueAtTime(0, t + x + 0.7); } s.osc(v, 'sine', 425, t, 3.4); s.puff(bp, t, 'bandpass', 1500, 0.4, 0.09, 0.1, 3.2); click(s, out, t, 1400, 0.5); return 3.4; },
+  boing(s, out, t) { const o = s.osc(s.pluck(out, t, 0.4, 0.004, 0.5), 'triangle', 190, t, 0.55); for (let i = 0; i < 9; i++) o.frequency.linearRampToValueAtTime(i % 2 ? 180 : 330 - 15 * i, t + 0.05 * (i + 1)); return 0.55; },
+  fanfare(s, out, t) { const lp = s.filter(out, 'lowpass', 2300); for (const [x, n, l] of [[0, 67, 0.1], [0.13, 67, 0.1], [0.26, 72, 0.5], [0.26, 64, 0.5]] as const) { const v = s.gain(lp, 0); v.gain.setValueAtTime(0, t + x); v.gain.linearRampToValueAtTime(0.22, t + x + 0.02); v.gain.linearRampToValueAtTime(0, t + x + l); for (const c of [-8, 8]) s.osc(v, 'sawtooth', 440 * 2 ** ((n - 69) / 12), t + x, l + 0.02).detune.value = c; } return 0.85; },
+  snore(s, out, t) { for (const [x, d, f, g] of [[0, 1.15, 420, 0.8], [1.55, 0.95, 900, 0.3]] as const) { const v = s.gain(s.filter(out, 'bandpass', f, 1.2), 0), a = v.gain; a.setValueAtTime(0, t + x); a.linearRampToValueAtTime(g, t + x + d * 0.6); a.linearRampToValueAtTime(0, t + x + d); const m = s.gain(v, 0.45), l = s.gain(m.gain as unknown as AudioNode, 0.55); s.osc(l, 'sawtooth', x ? 7 : 31, t + x, d); s.hiss(m, t + x, d); if (!x) s.osc(s.gain(m, 0.7), 'sawtooth', 62, t + x, d); } return 2.55; },
+  /* the building minds its own business */
+  pipes(s, out, t) { const lp = s.filter(out, 'lowpass', 900); for (let i = 0; i < 4; i++) s.ring(lp, t + i * 0.23 + 0.1 * s.rnd(), 0.5 - 0.09 * i, [[210, 0.7, 0.35], [545, 0.4, 0.25], [830, 0.2, 0.15]], s.vary(1, 0.04)); return 1.6; },
+  flush(s, out, t) { const lp = s.filter(out, 'lowpass', 700); s.puff(lp, t, 'lowpass', 600, 0.6, 0.55, 0.4, 2.6); for (let i = 0; i < 16; i++) s.tone(lp, t + 0.3 + 2.2 * s.rnd(), 'sine', 220 + 250 * s.rnd(), 380, 0.12, 0.02, 0.07); return 3.2; },
+  dog(s, out, t) { const lp = s.filter(out, 'lowpass', 850), n = 2 + Math.floor(s.rnd() * 3); for (let i = 0; i < n; i++) { const x = t + i * s.vary(0.34, 0.2); for (const f of [480, 780]) { const o = s.osc(s.pluck(s.filter(lp, 'bandpass', f, 2.5), x, 0.9, 0.012, 0.14), 'sawtooth', 210, x, 0.17); o.frequency.exponentialRampToValueAtTime(330, x + 0.04); o.frequency.exponentialRampToValueAtTime(150, x + 0.15); } s.puff(lp, x, 'bandpass', 700, 1, 0.35, 0.006, 0.07); } return 1.7; },
+  lift(s, out, t) { const lp = s.filter(out, 'lowpass', 420), v = s.gain(lp, 0); v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(0.35, t + 0.5); v.gain.setValueAtTime(0.35, t + 2.6); v.gain.linearRampToValueAtTime(0, t + 3); const o = s.osc(v, 'sawtooth', 62, t, 3.1); o.frequency.linearRampToValueAtTime(78, t + 0.8); boom(s, lp, t + 3, 80, 0.7, 0.2); return 3.4; },
 } satisfies Record<string, Recipe>;
 export type SoundName = keyof typeof SOUNDS;
 
@@ -176,28 +150,30 @@ export function siren(s: Synth, out: AudioNode): Loop {
   const level = s.gain(out, 0), lp = s.filter(level, 'lowpass', 1000, 0.5), o = s.ac.createOscillator(), l = s.ac.createOscillator(), d = s.ac.createGain();
   o.type = 'triangle'; o.frequency.value = 610; l.frequency.value = 0.28; d.gain.value = 170; l.connect(d); d.connect(o.frequency); o.connect(lp); o.start(); l.start(); return { level, stop: () => { o.stop(); l.stop(); level.disconnect(); } };
 }
-/** "Waltz of the Waiting List", written for this game. One entry per beat, 3/4, 0 = rest. */
-const LEAD = [69, 0, 72, 71, 69, 68, 69, 76, 0, 74, 72, 71, 72, 0, 74, 76, 77, 74, 76, 0, 71, 72, 0, 0, 77, 0, 76, 74, 72, 74, 76, 81, 0, 79, 77, 76, 74, 0, 71, 68, 71, 74, 72, 71, 68, 69, 0, 0];
-const BASS = [45, 40, 45, 45, 38, 38, 40, 45, 38, 38, 45, 45, 40, 40, 40, 45], MAJOR = new Set([6, 12, 13, 14]);
-export const BEAT = 60 / 144;
-export class Radio {
-  readonly level: GainNode; private readonly input: BiquadFilterNode; private readonly sag: ConstantSourceNode; private next = 0; private beat = 0; private on = false;
-  constructor(private s: Synth, out: AudioNode) { this.level = s.gain(out, 0); this.input = s.filter(s.filter(this.level, 'lowpass', 2600), 'highpass', 330); this.sag = s.ac.createConstantSource(); this.sag.offset.value = 0; this.sag.start(); }
-  set(on: boolean, t: number, loud = 0.55): void {
-    if (on === this.on) return; this.on = on; const g = this.level.gain, d = this.sag.offset; g.cancelScheduledValues(t); d.cancelScheduledValues(t);
-    if (on) { this.next = t + 0.5; d.setValueAtTime(0, t); g.setTargetAtTime(loud, t + 0.1, 0.25); } else { d.setTargetAtTime(-1600, t, 0.18); g.setTargetAtTime(0, t, 0.12); } // valves going cold
+/** what a stone landing sounds like when nobody speaks */
+export function room(s: Synth, out: AudioNode): Loop {
+  const level = s.gain(out, 0), lp = s.filter(level, 'lowpass', 260, 0.4), air = s.filter(s.gain(level, 0.05), 'bandpass', 1200, 0.3), b = s.ac.createBufferSource(); b.buffer = s.noise; b.loop = true; b.connect(lp); b.connect(air); b.start(); return { level, stop: () => { b.stop(); level.disconnect(); } };
+}
+/** tempers: a low beating fifth that opens up as the landing gets angrier */
+export function drone(s: Synth, out: AudioNode): Loop & { mood(x: number, t: number): void } {
+  const level = s.gain(out, 0), lp = s.filter(level, 'lowpass', 140, 1.5), all: OscillatorNode[] = [];
+  for (const [f, g] of [[55, 0.5], [55.7, 0.5], [82.6, 0.3], [110.4, 0.22], [116.5, 0.1]] as const) { const o = s.ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(s.gain(lp, g)); o.start(); all.push(o); }
+  return { level, mood: (x, t) => { level.gain.setTargetAtTime(0.16 * x * x, t, 0.9); lp.frequency.setTargetAtTime(130 + 520 * x * x, t, 1.2); }, stop: () => { all.forEach((o) => o.stop()); level.disconnect(); } };
+}
+/** floor polisher: motor, brush, and a wobble */
+export function motor(s: Synth, out: AudioNode): Loop {
+  const level = s.gain(out, 0), lp = s.filter(level, 'lowpass', 1500), a = s.ac.createOscillator(), b = s.ac.createBufferSource(), w = s.ac.createOscillator(), d = s.gain(a.detune as unknown as AudioNode, 45);
+  a.type = 'sawtooth'; a.frequency.value = 98; a.connect(s.gain(lp, 0.4)); w.frequency.value = 6.3; w.connect(d); b.buffer = s.noise; b.loop = true; b.connect(s.filter(s.gain(lp, 0.35), 'bandpass', 900, 0.6)); a.start(); b.start(); w.start(); return { level, stop: () => { a.stop(); b.stop(); w.stop(); level.disconnect(); } };
+}
+/** our own stairwell: a few hard early echoes, then a dark tail */
+export function stairwell(ac: BaseAudioContext, sec = 1.7): AudioBuffer {
+  const n = Math.floor(ac.sampleRate * sec), b = ac.createBuffer(2, n, ac.sampleRate); let r = 99; const rnd = () => ((r = (Math.imul(r, 1664525) + 1013904223) >>> 0) / 2147483648) - 1;
+  for (let ch = 0; ch < 2; ch++) {
+    const d = b.getChannelData(ch); let y = 0;
+    for (let i = 0; i < n; i++) { const t = i / ac.sampleRate, k = Math.max(0.12, 0.75 - t * 0.6); y += k * (rnd() - y); d[i] = t < 0.012 ? 0 : y * Math.exp(-t * 4.3) * Math.min(1, (t - 0.012) / 0.03) * 0.5; }
+    for (const [ms, g] of [[11, 0.5], [17, -0.42], [23, 0.36], [31, 0.3], [41, -0.26], [53, 0.2], [67, 0.15]] as const) { const i = Math.floor(ac.sampleRate * (ms + ch * 1.7) / 1000); for (let j = 0; j < 6; j++) d[i + j]! += g * (1 - j / 6); }
   }
-  /** keep the next quarter second written */
-  pump(t: number): void {
-    if (!this.on) return; if (this.next < t - 0.5) this.next = t + 0.05;
-    while (this.next < t + 0.25) {
-      const b = this.beat++ % LEAD.length, bar = Math.floor(b / 3), n = LEAD[b]!, root = BASS[bar]!;
-      if (n) this.note(n, 'square', 0.17, 0.42); if (b % 3 === 0) this.note(root + 12, 'triangle', 0.5, 0.3); else for (const i of [0, MAJOR.has(bar) ? 4 : 3, 7]) this.note(root + 24 + i - (root > 43 ? 12 : 0), 'triangle', 0.14, 0.12);
-      this.next += BEAT;
-    }
-  }
-  private note(n: number, type: OscillatorType, g: number, d: number): void { const o = this.s.osc(this.s.pluck(this.input, this.next, g, 0.012, d), type, 440 * 2 ** ((n - 69) / 12), this.next, d + 0.03); this.sag.connect(o.detune); o.onended = () => { try { this.sag.disconnect(o.detune); } catch { /* gone */ } }; }
-  stop(): void { this.sag.stop(); this.level.disconnect(); }
+  return b;
 }
 
 /** everything -> limiter -> soft ceiling -> volume */

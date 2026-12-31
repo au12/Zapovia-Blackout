@@ -4,15 +4,18 @@ import * as THREE from 'three';
 const loader = new THREE.TextureLoader(), textures = new Map<string, THREE.Texture>(), made = new Map<string, THREE.Material>();
 function tex(file: string, color = false): THREE.Texture {
   let t = textures.get(file);
+  if (!t && file === 'print') { t = new THREE.CanvasTexture(page()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; textures.set(file, t); }
   if (!t) { t = loader.load(`./textures/${file}.webp`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; textures.set(file, t); }
   return t;
 }
-interface Def { color: number; rough: number; metal?: number; map?: string; normal?: boolean; arm?: boolean; glass?: number; coat?: number }
+interface Def { color: number; rough: number; metal?: number; map?: string; normal?: boolean; arm?: boolean; glass?: number; /** a see-through stain */ decal?: boolean }
 const DEFS: Record<string, Def> = {
   metal: { color: 0xa9adb0, rough: 0.42, metal: 0.85 },
   steel: { color: 0xd0d4d8, rough: 0.24, metal: 1 },
   rust: { color: 0xb9886a, rough: 0.9, metal: 0.25, map: 'rust', normal: true },
   greenmetal: { color: 0xb8c2a8, rough: 0.55, metal: 0.2, map: 'greenmetal', normal: true },
+  stain: { color: 0x0a0807, rough: 0.95, map: 'stain', decal: true },
+  print: { color: 0xffffff, rough: 0.6, map: 'print' },
   cabinet: { color: 0xffffff, rough: 0.42, metal: 0.05, map: 'cabinet', normal: true },
   wood: { color: 0xc9a27c, rough: 0.7, map: 'door', normal: true },
   oldpaint: { color: 0xcfcbbb, rough: 0.6, map: 'oldpaint', normal: true },
@@ -32,7 +35,6 @@ const DEFS: Record<string, Def> = {
   plaster: { color: 0xc4bfae, rough: 0.95, map: 'plaster', normal: true },
   teal: { color: 0x8aa79d, rough: 0.55, map: 'teal', normal: true },
   concrete: { color: 0xc8c2b6, rough: 0.95, map: 'concrete', normal: true },
-  terrazzo: { color: 0x857d72, rough: 0.42, map: 'terrazzo' },
 };
 export function material(name: string): THREE.Material {
   const old = made.get(name); if (old) return old;
@@ -41,7 +43,16 @@ export function material(name: string): THREE.Material {
   if (d.map) m.map = tex(d.map, true);
   if (d.normal) m.normalMap = tex(`${d.map}_n`);
   if (d.glass) { m.transparent = true; m.opacity = d.glass; m.depthWrite = false; m.envMapIntensity = 2.5; m.side = THREE.DoubleSide; }
+  if (d.decal) { m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }
   m.name = name; made.set(name, m); return m;
+}
+
+/** Printed things that sit on props: one page for all of them. Returns the part of the page as u0, v0, u1, v1. */
+let sheet: HTMLCanvasElement | null = null, penX = 4, penY = 4, rowH = 0; const PAGE = 2048;
+function page(): HTMLCanvasElement { if (!sheet) { sheet = document.createElement('canvas'); sheet.width = sheet.height = PAGE; } return sheet; }
+export function print(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void): [number, number, number, number] {
+  if (penX + w + 4 > PAGE) { penX = 4; penY += rowH + 6; rowH = 0; } const g = page().getContext('2d')!; g.save(); g.translate(penX, penY); g.beginPath(); g.rect(0, 0, w, h); g.clip(); draw(g, w, h); g.restore();
+  const r: [number, number, number, number] = [(penX + 1) / PAGE, 1 - (penY + h - 1) / PAGE, (penX + w - 1) / PAGE, 1 - (penY + 1) / PAGE]; penX += w + 6; rowH = Math.max(rowH, h); const t = textures.get('print'); if (t) t.needsUpdate = true; return r;
 }
 
 /** What the batch needs to know about a named material: which mesh it goes in, and its look per vertex. */
@@ -117,7 +128,7 @@ function shellTex(name: ShellName, k: 'c' | 'n', small: string): THREE.Texture {
 /** the full-size wall pictures, fetched behind the small ones; swapped in one by one so that no frame stalls */
 export async function sharpenShells(upload: (t: THREE.Texture) => void, alive: () => boolean): Promise<void> {
   for (const [name, m] of shells) for (const k of ['c', 'n'] as const) {
-    try { const t = await loader.loadAsync(`./textures/${name}_${k}.webp`); if (!alive()) { t.dispose(); return; } t.anisotropy = 16; if (k === 'c') t.colorSpace = THREE.SRGBColorSpace; upload(t); if (k === 'c') m.map = t; else m.normalMap = t; await new Promise((r) => setTimeout(r, 60)); } catch (e) { console.warn('render: wall picture', name, e); }
+    for (let go = 0; go < 3; go++) try { const t = await loader.loadAsync(`./textures/${name}_${k}.webp`); if (!alive()) { t.dispose(); return; } t.anisotropy = 16; if (k === 'c') t.colorSpace = THREE.SRGBColorSpace; upload(t); if (k === 'c') m.map = t; else m.normalMap = t; await new Promise((r) => setTimeout(r, 60)); break; } catch { await new Promise((r) => setTimeout(r, 1500)); if (go === 2) console.warn(`render: wall picture ${name}`); }
   }
 }
 /** wait for the first textures, so the title is never gray */

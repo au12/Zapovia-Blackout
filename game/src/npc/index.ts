@@ -116,6 +116,7 @@ export function createNpc(): Module & NpcX {
     for (const it of c.world.interactables.values()) {
       if (w.ownerOf(it) !== m || it.fixed || it.id === PHONE) continue;
       const home = w.homes.get(it.id); if (!home || !sim.has(it.body) || flat2(sim.pos(it.body), home) < 0.9 || m.item === it.id) continue;
+      if (w.hands.get(it.id)?.who !== 'hero') { w.homes.set(it.id, sim.pos(it.body)); continue; } // a neighbor kicked it: it lives here now
       if (m.facts.some((f) => f.kind === 'theft' && w.t - f.t < 60)) continue;
       const held = w.heldByHero(it.id) && w.sees(m, c.hero.pelvis());
       if (held || w.sees(m, home)) { const who = held ? 'hero' : w.enemy(m); w.believe(m, { kind: 'theft', culprit: who, sure: !!held, sev: c.state.stage ? 20 : 7, t: w.t, pos: home, firsthand: true, told: new Set([m.id]) }, true); w.bark(m.id, 'theft', 0.5); if (who === 'hero') w.heat(c.state.stage ? 5 : 1.5, `${m.p.name} misses something`); }

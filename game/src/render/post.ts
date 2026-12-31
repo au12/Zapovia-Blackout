@@ -24,7 +24,7 @@ void main(){ float d = dep(u); vec3 p = at(u, d);
   // march through the dust
   vec3 o = cam[3].xyz, w = (cam*vec4(p, 0.)).xyz; float L = min(length(w), 7.); w = normalize(w); float beam = 0., haze = 0., h = L/float(STEPS);
   for (int i = 0; i < STEPS; i++) { vec3 q = o+w*(float(i)+j)*h, v = q-lampA.xyz; float m = length(v), c = dot(v/m, lampD); beam += smoothstep(.845, .985, c)*exp(-m*.28)/(.22+m*m*.8)*(.55+.9*n3(q*3.1+vec3(t*.05,-t*.03,t*.04))); vec3 e = q-bulb.xyz; haze += step(q.z, 2.35)/(.05+dot(e,e)); }
-  gl_FragColor = vec4(open, d/16., haze*h*bulb.w*.0013, beam*h*lampA.w*.012); }`;
+  gl_FragColor = vec4(open, d/16., haze*h*bulb.w*.0008, beam*h*lampA.w*.012); }`;
 const BLUR = `precision highp float; varying vec2 u; uniform sampler2D tA; uniform vec2 px; void main(){ vec4 c = texture2D(tA, u), s = c; float w = 1.; vec2 ab = c.ba; float ww = 1.;
   for (int i = -3; i <= 3; i++) { if (i == 0) continue; vec4 q = texture2D(tA, u+px*float(i)*1.3); float g = exp(-float(i*i)*.16), k = g*step(abs(q.g-c.g), .004+c.g*.03); s.r += q.r*k; w += k; ab += q.ba*g; ww += g; } gl_FragColor = vec4(s.r/w, c.g, ab/ww); }`;
 const JOIN = `precision highp float; varying vec2 u; uniform sampler2D tC, tA; uniform float airOn; uniform vec3 warm, cold;
@@ -61,8 +61,8 @@ void main(){
   vec2 g = fish > 0. ? clamp(A, 0., 1.) : A; vec3 glow = texture2D(tG, g).rgb*(fish > 0. ? mix(.4, 1., K) : 1.);
   float dirt = smoothstep(.62, .9, h(floor(u*vec2(23.,13.)))*.35+.65*(.5+.5*sin(u.x*31.+sin(u.y*17.)*2.)*sin(u.y*23.+sin(u.x*13.)*2.)));
   c += glow*bloom*(1.+dirt*(fish > 0. ? 2.2 : .8));
-  float m = exp(texture2D(tE, vec2(.5)).r), ex = clamp(.21/max(m, .01), fish > 0. ? .62 : .80, fish > 0. ? 2.1 : 1.5); c *= mix(1., ex, meter)*1.55;
-  c = film(c); c = pow(c, vec3(1./2.2));
+  float m = exp(texture2D(tE, vec2(.5)).r), ex = clamp(.115/max(m, .006), fish > 0. ? .42 : .55, fish > 0. ? 2.2 : 1.9); c *= mix(1., ex, meter)*1.55;
+  c = film(c); c = mix(c, c*c*(3.-2.*c), .35); c = pow(c, vec3(1./2.2));
   float l = dot(c, vec3(.3,.59,.11));
   c += (vec3(-.010,.004,.014)*(1.-smoothstep(.0,.45,l)) + vec3(.020,.006,-.022)*smoothstep(.35,.9,l)); // cold shadows, warm lights
   c = mix(vec3(l), c, fish > 0. ? .90 : 1.08);

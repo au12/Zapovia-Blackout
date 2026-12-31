@@ -12,7 +12,7 @@ export const TUNE = {
     /** seconds of lift for a full stride */
     strideTime: [0.4, 0.45, 0.5, 0.55],
     /** he shortens his steps this far before something solid, m, and marks time at `stop` */
-    brake: 0.75, stop: 0.36,
+    brake: 0.85, stop: 0.45,
     /** a leg let go sooner than this is a stamp, not a step */
     minHold: 0.2,
     /** the other key pressed this soon before the foot lands is remembered, not punished */
@@ -52,10 +52,10 @@ export const TUNE = {
      *  dock: this close to it the drink leaves his hand alone; autoCatch, autoAfter: near enough for this long and the fingers close by themselves.
      *  steady: help while he works with his hands; keepHold: a tap this soon after a grip does not open the hand.
      *  armed: a tapped hand starts reaching this far from the thing; shuffle: and he steps closer by himself when it is this near */
-    armed: 1.05, shuffle: 1.5, freeReach: 3, carry: 0.34, throwAfter: 0.25,
+    armed: 1.05, shuffle: 1.5, freeReach: 3, carry: 0.34, throwAfter: 0.25, stuck: 0.9,
     stick: 0.22, keep: 1.35, dock: 0.32, autoCatch: 0.2, autoAfter: 0.14, steady: 0.97, keepHold: 0.7, far: 1.7,
   },
-  mouth: { catch: 0.3, dwell: 0.25 /* the pointer rests on his face this long before the hand goes up */, near: 0.3, sip: 0.4, forward: 0.13, down: 0.05, view: 0.8 /* aim.y in bodycam that means "my face" */ },
+  mouth: { catch: 0.3, dwell: 0.5 /* the pointer rests on his face this long before the hand goes up */, near: 0.3, sip: 0.4, forward: 0.13, down: 0.05, view: 0.8 /* aim.y in bodycam that means "my face" */ },
   bow: { after: 0.35, sec: 0.9, every: 4 },
   rise: { presses: [2, 2, 2, 2], time: 1.25, bothHeld: 0.3, tries: 3, giveUp: 14, rescueLift: 260 },
 };

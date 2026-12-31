@@ -58,6 +58,16 @@ mat.onBeforeCompile = (h) => { h.fragmentShader = h.fragmentShader.replace('#inc
     const k = document.createElement('canvas'); k.width = 8 * 320; k.height = Math.ceil(cells.length / 8) * 180; const x = k.getContext('2d')!; x.font = '13px sans-serif';
     cells.forEach((e, i) => { const X = (i % 8) * 320, Y = Math.floor(i / 8) * 180; x.drawImage(e.url, X, Y); x.fillStyle = '#ff0'; x.fillText(e.label, X + 4, Y + 14); }); c.state.camera = 'third'; return { rows, url: k.toDataURL('image/jpeg', 0.88) };
   },
+  /** farthest vertex from each one's pelvis (m) over many poses, moods and bad frame times; the first number is before any bad time */
+  far() {
+    const c = g.ctx, worst: Record<string, [number, string, string]> = {}, p = new THREE.Vector3(), o3 = new THREE.Vector3();
+    const look = (when: string) => { for (const x of scene.children) if (/^cast:/.test(x.name) && x.visible) { x.updateMatrixWorld(true); x.traverse((m: any) => { if (!m.isSkinnedMesh || !m.visible) return; o3.setFromMatrixPosition(m.skeleton.bones.find((b: any) => b.name === 'pelvis').matrixWorld); const n = m.geometry.attributes.position.count, idx = m.geometry.index; m.skeleton.update(); for (let i = 0; i < idx.count; i += Math.max(1, Math.floor(idx.count / 2500))) { m.getVertexPosition(idx.getX(i), p); const d = p.applyMatrix4(m.matrixWorld).distanceTo(o3); if (!(d <= (worst[x.name]?.[0] ?? 0))) worst[x.name] = [d, m.name || m.material.name, when]; } void n; }); } };
+    const step = (n: number, when: string, dt = 0.016) => { for (let i = 0; i < n; i++) g.step(); c.sim.sample?.(1); for (const n of c.npc.list()) n.visible = true; cast.frame(1, dt); cast.frame(1, dt); look(when); };
+    c.world.doorOpen = () => 1; step(1, 'start'); step(0, 'negative frame time', -1.24); step(0, 'after it'); step(0, 'NaN frame time', NaN); step(0, 'long frame', 9);
+    for (const who of ['valya', 'olga', 'tikhon', 'officer']) c.bus.emit('subtitle', { who, truth: 'x', sec: 9 });
+    for (let k = 0; k < 40; k++) { Object.assign(c.input, { legL: k % 4 === 0, legR: k % 4 === 2, bow: k % 11 === 5, lean: k % 13 === 7, handL: k % 5 < 2, handR: k % 7 < 3 }); c.input.aim[0] = Math.sin(k); c.input.aim[1] = Math.cos(k * 1.7); if (k === 15 || k === 30) c.hero.body.knockDown(); if (k === 20) { c.state.camera = 'bodycam'; } if (k === 32) c.state.camera = 'third'; step(14, `pose ${k}${c.hero.fallen ? ' (down)' : ''}`); }
+    return worst;
+  },
   get game() { return g; }, get cast() { return cast; }, scene, cam, R, THREE,
 };
 (window as any).stage = S;

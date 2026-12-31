@@ -33,7 +33,7 @@ export const BODY = {
   reachK: 260, reachD: 14, reachMax: 70, reachTone: 1.5, // N/m on the hand; the muscles do the rest through IK
   gripSnap: 0.055, gripTime: 0.35,
   wobble: 0.075, twistFree: 35 * D, // m of slow idle sway at zero help; how far he can turn without lifting a foot
-  fallHeight: 0.62, fallTilt: 62, riseTime: 1.25, downTime: 0.45, braceTime: 0.6,
+  fallHeight: 0.62, fallTilt: 62, riseTime: 1.1, downTime: 0.45, braceTime: 0.6,
 };
 /** How he carries himself, sober to blind drunk. Degrees and metres. */
 export const STYLE = [
@@ -223,10 +223,12 @@ export class HeroBody {
       this.riseK = 0;
       if (this.cmd.rise && this.modeT > BODY.downTime) { this.mode = 'rising'; this.modeT = 0; this.startRise(); }
     } else {
-      this.riseK = Math.min(1, this.modeT / BODY.riseTime);
+      // nobody stands up upside down: the climb waits (a while) until he has turned the right way
+      const wrong = this.tilt - Math.abs(this.riseCurve().pitch) * D; this.riseK = Math.min(1, this.riseK + dt / BODY.riseTime * (wrong < 0.8 || this.modeT > BODY.riseTime ? 1 : 0.45));
       const k = this.riseFront ? 0 : ROCK * smooth((this.riseK - 0.3) / 0.35); this.riseAt = [this.riseFrom[0] + Math.sin(this.headingNow) * k, 0, this.riseFrom[2] + Math.cos(this.headingNow) * k];
-      if (this.st[1]! > this.restY - 0.12 + this.ground && this.tilt < 0.35 && this.riseK >= 0.8) { this.mode = 'up'; this.riseK = 1; this.modeT = 0; this.replan(); this.onUp(); }
-      else if (this.modeT > BODY.riseTime + 1.5) { this.mode = 'down'; this.modeT = 0; }
+      const p = this.pelvis(), under = (s: Side): boolean => { const f = this.foot(s); return this.grounded(s) && Math.hypot(f[0] - p[0], f[2] - p[2]) < 0.45; };
+      if (this.st[1]! > this.restY - 0.12 + this.ground && this.tilt < 0.32 && this.riseK >= 0.8 && Math.hypot(...this.velocity()) < 1 && (under('L') || under('R'))) { this.mode = 'up'; this.riseK = 1; this.modeT = 0; this.replan(); this.onUp(); }
+      else if (this.modeT > BODY.riseTime + 1.8) { this.mode = 'down'; this.modeT = 0; }
     }
   }
   private updateLeg(s: Side, cmd: LegCmd, dt: number): void {
@@ -384,7 +386,7 @@ export class HeroBody {
     this.idle = approach(this.idle, still ? 1 : 0, dt * (still ? 0.6 : 4));
     // he stands on one leg for a while, then on the other: a slow, squared-off swing
     const t = this.sim.time, side = Math.tanh(2.2 * Math.sin(t * 0.62)) * 0.026 * this.idle;
-    const a = P.L.at, b = P.R.at, back = -0.14 * this.lean;
+    const a = P.L.at, b = P.R.at, back = (this.lean > 0 ? -0.14 : -0.07) * this.lean;
     const loose = 1 - clamp(c.assist, 0, 1), w = B.wobble * loose + 0.003, wf = w * Math.sin(t * 1.9) + ahead + back, wr = w * Math.sin(t * 1.17 + 1) + side; // slow, fixed, readable
     const X = a[0] * wl + b[0] * (1 - wl) + fx * wf + rx * wr + c.sway[0], Z = a[2] * wl + b[2] * (1 - wl) + fz * wf + rz * wr + c.sway[1];
     // as high as the standing legs reach
@@ -482,7 +484,7 @@ export class HeroBody {
         continue;
       }
       const f = -sg * sw * S.swing, fwd = Math.max(0, f); // the arm goes with the other leg
-      setJointAngles(rig, pose, 'shoulder' + k, { flexion: (-2 + (rising ? this.riseCurve().pitch * 0.9 : 0) + f * 0.9 + S.dangle * Math.sin(time * 2.3 + sg)) * D, abduction: (S.arms + Math.abs(this.list) * S.roll * 0.4) * D, rotation: 6 * D });
+      setJointAngles(rig, pose, 'shoulder' + k, { flexion: (-2 + (rising ? this.riseCurve().pitch * 0.9 : Math.max(0, this.lean) * 55) + f * 0.9 + S.dangle * Math.sin(time * 2.3 + sg)) * D, abduction: (S.arms + Math.abs(this.list) * S.roll * 0.4) * D, rotation: 6 * D });
       setHingeAngle(rig, pose, J('elbow' + k), (17 + fwd * 0.75) * D);
     }
     if (this.shocked) { // a stiff, shaking body: a fixed 11 Hz tremor
@@ -555,7 +557,7 @@ export class HeroBody {
     // lying on his face or back the spine points where he will look (or away from it)
     const x = Math.hypot(f[0], f[2]) > 0.5 ? f : this.riseFront ? u : [-u[0], 0, -u[2]];
     this.headingNow = this.planted = Math.atan2(x[0]!, x[2]!);
-    this.riseAt = this.pelvis(); this.riseFrom = this.pelvis(); this.riseFeet = { L: this.groundOf('L'), R: this.groundOf('R') }; this.riseFeet.L[1] = this.riseFeet.R[1] = this.floorY();
+    this.riseK = 0; this.riseAt = this.pelvis(); this.riseFrom = this.pelvis(); this.riseFeet = { L: this.groundOf('L'), R: this.groundOf('R') }; this.riseFeet.L[1] = this.riseFeet.R[1] = this.floorY();
   }
   /** pelvis height above the floor, its pitch and the bend of the spine through the get-up */
   private riseCurve(): { height: number; pitch: number; flex: number } {
@@ -565,8 +567,8 @@ export class HeroBody {
       : { height: k(T, [0.14, 0.24, 0.52, this.restY]), pitch: k(T, [-55, -5, 40, 0]), flex: k(T, [12, 20, 16, 2]) };
   }
   private riseFoot(s: Side, dt: number): Vec3 {
-    const h = this.headingNow, lead = s === 'L', w = lead ? 0.12 : -0.12, f = this.riseFeet[s], v = dt * 2.2, o = this.riseFrom;
-    const l = this.riseFront ? (lead ? 0.16 : this.riseK > 0.66 ? -0.04 : -0.3) : ROCK + (lead ? 0.05 : -0.05);
+    const h = this.headingNow, lead = s === 'L', w = lead ? 0.12 : -0.12, f = this.riseFeet[s], v = dt * 2.2, last = this.riseK > (this.riseFront ? 0.5 : 0.72), o = last ? this.pelvis() : this.riseFrom; // at the end the feet go where he really is
+    const l = last ? (lead ? 0.12 : -0.06) : this.riseFront ? (lead ? 0.16 : -0.3) : ROCK + (lead ? 0.05 : -0.05);
     const tx = o[0] + Math.cos(h) * w + Math.sin(h) * l, tz = o[2] - Math.sin(h) * w + Math.cos(h) * l, dx = tx - f[0], dz = tz - f[2], d = Math.hypot(dx, dz), m = d > v ? v / d : 1;
     f[0] += dx * m; f[2] += dz * m; this.riseMove[s] = d; return f;
   }

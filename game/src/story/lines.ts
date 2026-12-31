@@ -154,6 +154,7 @@ export const GENNADY: Record<string, readonly string[]> = {
   hint_door: ['The cabinet opens by its handle.'], hint_flats: ['The wide cover. Wide like me.'], 'hint_cover-main': ['The narrow cover. Right side.'],
   hint_lamp: ['The lamp knows. I only ask.'], 'hint_probe-live': ['Copper, upper row, the middle one.'], 'hint_probe-wire': ['Now that blue one. It dangles.'],
   hint_repair: ['A lonely wire wants good ground.', 'Blue wire. Green stud. I improvise.'], hint_burnt: ['Black stud. Bad stud. Tape, perhaps.'], hint_wrong: ['Wrong stud. I chose it bravely.'], hint_breaker: ['Small lever, middle. Somebody touched it.'], hint_main: ['Red lever. Down first. Then glory.'], hint_bulb: ['The bulb gave its life.'], hint_hold: ['Watch the levers. Watch the neighbor.'],
+  hint_riser: ['The big blue one. It matters.'], hint_other: ['Correct wire. Incorrect opinion of studs.'],
   belldead: ['The bell is dead. Diagnosis: electricity.', 'No bell. A clue, or silence.'], sign: ['Now it is official.', 'Read it. Then admire.'],
   foundlive: ['It lights. Power arrives, then hesitates.'], foundfault: ['There. A wire with no home.'],
   mail: ['"Final notice." Everybody is final here.', '"You may have won a carpet."', '"Dear resident. We know."', 'A button. No note.', '"The committee postpones the committee."', '"Return this form to receive forms."', 'My own bill. Wrong address, luckily.', '"Lost: one electrician. Do not return."'],

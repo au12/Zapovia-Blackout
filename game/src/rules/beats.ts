@@ -41,11 +41,13 @@ export class Beats {
     if (x.bulbDead('f12')) return beat(3, 'bulb', 'Too many volts: the bulb died', 'Take the wire off. Tikhon has another bulb.', 'wire-n12', 'Pull the blue wire away from the live stud, then wait for Tikhon to change his bulb.');
     if (at?.startsWith('stud-l')) return beat(3, 'wrong', 'That stud is live', 'Two lives do not make a neutral.', 'wire-n12', 'Pull the blue wire off and try a stud in the lower row.');
     if (b !== 'on' && !lead) return beat(this.lit ? 5 : 3, 'breaker', "Flat 12's breaker is down", b === 'tripped' ? 'Down first, then up.' : 'Push it up. Somebody helped.', 'breaker-f12', 'The middle small lever in the top row. Take it and push it up.');
+    if (main && p.ends.get('wire-n0') && !p.ends.get('wire-n0')!.at) return beat(3, 'riser', 'Put the main neutral back', 'The lamps are getting ideas.', held('wire-n0') ? 'stud-n0' : 'wire-n0', 'The dark blue wire, bottom right. Take it and hold it on the stud above it.');
     if (at === 'stud-n12' && !p.taped.has('stud-n12')) return beat(3, 'burnt', 'It glows. It does not shine', held('tape') ? 'Hold the tape on that stud.' : 'That stud is burnt. Tape, or a better stud.', held('tape') ? 'stud-n12' : 'tape', held('tape') ? 'Hold the tape against the wire for two seconds.' : 'Tape is on the left table. Or pull the wire off and put it on the green earth stud.');
     if (!at && !this.diagnosed && !held('wire-n12') && !this.lit && !lead) {
       if (!held('test-lamp')) return beat(2, 'lamp', 'Take the test lamp', 'On the shelf under the cabinet.', 'test-lamp', 'Reach for the yellow lamp on the little shelf below the cabinet.');
       return this.livePart ? beat(2, 'probe-wire', 'Now touch the loose blue wire', 'If it lights, it is missing its other half.', 'wire-n12', 'Hold the test lamp against the end of the blue wire that hangs free.') : beat(2, 'probe-live', 'Touch the middle copper stud', 'Upper row. Does power arrive?', 'stud-l12', 'Hold the test lamp against the middle stud of the upper row.');
     }
+    if (at && !held('wire-n12')) return beat(3, 'other', 'Wire on, light still off', 'Try another stud.', 'wire-n12', 'Pull the blue wire off and hold it on the green earth stud, bottom left.');
     return beat(3, 'repair', this.lit ? 'Flat 12 came loose again' : 'Find the blue wire a home', held('wire-n12') ? 'Hold it on a stud. Any good ground.' : 'The loose one, in the middle.', held('wire-n12') ? 'stud-pe' : 'wire-n12', held('wire-n12') ? 'Hold it on the green earth stud, bottom left, until it clamps.' : 'Reach for the loose blue wire. Then hold it on the green earth stud, bottom left.');
   }
   step(left: number, dt: number): void {

@@ -22,15 +22,18 @@ try {
       return { centroid: Math.round(mid / sum), bite: +(100 * harsh / sum).toFixed(1), hiss: +(100 * hi / sum).toFixed(1) }; };
     const run = async (name, sec, build, viaMaster = true) => { const ac = new OfflineAudioContext(1, Math.ceil(sec * R), R), s = new S.Synth(ac), dest = viaMaster ? S.master(ac).input : ac.destination; let len = build(s, dest, ac) || sec; const x = (await ac.startRendering()).getChannelData(0); let pk = 0, e = 0, nan = 0; const n = Math.min(x.length, Math.ceil(len * R)); for (const v of x) { pk = Math.max(pk, Math.abs(v)); if (v !== v) nan++; } for (let i = 0; i < n; i++) e += x[i] ** 2; let tail = 0; for (let i = n + 2400; i < x.length; i++) tail = Math.max(tail, Math.abs(x[i])); out.push({ name, len: +len.toFixed(2), peak: +pk.toFixed(3), rmsDb: +(10 * Math.log10(e / n + 1e-12)).toFixed(1), ...spectrum(x.subarray(0, n)), tail: +tail.toFixed(4), nan }); };
     const one = (n, p = {}, label = n) => run(label, 4, (s, d) => S.SOUNDS[n](s, d, 0.01, p) + 0.01);
-    for (const n of Object.keys(S.SOUNDS)) if (!['speak', 'hit', 'bell', 'smash'].includes(n)) await one(n, { power: 0.8 });
+    for (const n of Object.keys(S.SOUNDS)) if (!['hit', 'bell', 'smash'].includes(n)) await one(n, { power: 0.8 });
     for (const material of ['metal', 'glass', 'china', 'wood', 'soft']) for (const power of [0.1, 1]) await one('hit', { material, power }, 'hit ' + material + ' ' + power);
     for (const material of ['glass', 'china', 'wood']) await one('smash', { material }, 'smash ' + material);
     for (const which of [0, 1, 2, 3, 4]) await one('bell', { which }, 'bell ' + which);
-    for (const voice of ['hero', 'valya', 'tikhon', 'olga', 'officer', 'professor', 'dispatcher']) for (const anger of voice === 'hero' ? [0] : [0, 1]) await one('speak', { voice, anger, sec: 3.5, text: "He'll burn the whole building down, I'm calling the police!" }, voice + ' anger ' + anger);
     await run('hum x1', 2, (s, d) => { S.hum(s, d).level.gain.value = 0.03; }); await run('siren near', 4, (s, d) => { S.siren(s, d).level.gain.value = 0.12; });
-    const tune = (label, dies) => run(label, 6, (s, d) => { const r = new S.Radio(s, d); r.set(true, 0, 0.5); for (let t = 0; t < (dies || 6); t += 0.1) r.pump(t); if (dies) { r.set(false, dies); } return dies ? dies + 1.2 : 0; });
-    await tune('radio', 0); await tune('radio dies', 3);
-    await run('everything at once', 3, (s, d) => { let i = 0; for (const n of ['fall', 'main', 'smash', 'shock', 'step', 'doorShut', 'arc', 'stamp', 'cover', 'bell', 'splash']) S.SOUNDS[n](s, d, 0.01 + 0.02 * i++, { power: 1 }); for (const voice of ['valya', 'tikhon', 'olga']) S.speak(s, d, 0.05, { voice, anger: 1, text: 'What have you done to the electricity now!' }); });
+    await run('room', 3, (s, d) => { S.room(s, d).level.gain.value = 0.05; }); await run('polisher', 3, (s, d) => { S.motor(s, d).level.gain.value = 0.3; }); await run('drone full', 6, (s, d) => { S.drone(s, d).mood(1, 0); });
+    const M = await import('/src/audio/score.ts'), V = await import('/src/audio/voices.ts'), song = (label, q, sec, g) => run(label, sec, (s, d) => { const b = new M.Band(s, d); b.set(q, 0, g); for (let t = 0; t < sec; t += 0.1) b.pump(t); });
+    await song('title', M.TITLE, 18, 0.62); for (const i of [1, 2, 4]) await song('radio ' + i, M.STATIONS[i], 10, 0.55);
+    await V.fetchVoices('/audio/'); const book = V.book_(); if (!book) out.push({ name: 'voices', nan: 1 }); else { const ac = new OfflineAudioContext(1, R, R); await V.decodeVoices(ac);
+      for (const w of Object.keys(book)) for (const m of ['calm', 'plead', 'angry', 'scream', 's0', 's3', 'fx']) { const c = book[w].find((c) => c.m === m); if (c) await run(w + ' ' + m, c.d + 0.4, (s, d, ac) => V.start(ac, d, w, c, 0.01)); }
+      await run('three shouting, full mix', 4, (s, d, ac) => { for (const w of ['valya', 'olga', 'tikhon']) V.start(ac, d, w, book[w].find((c) => c.m === 'scream' && c.d > 1.5), 0.05); S.SOUNDS.fall(s, d, 0.3, { power: 1 }); S.SOUNDS.shock(s, d, 0.6, {}); }); }
+    await run('everything at once', 3, (s, d) => { let i = 0; for (const n of ['fall', 'main', 'smash', 'shock', 'step', 'doorShut', 'arc', 'stamp', 'cover', 'bell', 'splash']) S.SOUNDS[n](s, d, 0.01 + 0.02 * i++, { power: 1 }); });
     return out;
   })()`) as { name: string; peak: number; rmsDb: number; hiss: number; bite: number; nan: number; tail: number }[];
   for (const x of rows) { const why = [x.nan && 'NaN', x.peak < 0.02 && 'SILENT', x.peak > 0.95 && 'CLIPS', x.hiss > 12 && 'HISS', x.bite + x.hiss > 55 && 'HARSH', x.tail > 0.01 && 'TAIL'].filter(Boolean); if (why.length) bad++; Object.assign(x, { note: why.join(' ') }); }

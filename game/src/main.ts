@@ -16,9 +16,11 @@ async function run() {
   addEventListener('blur', () => g.actions.pause());
   document.addEventListener('visibilitychange', () => { if (document.hidden) g.actions.pause(); });
 
-  let last = performance.now(), n = 0, mark = last;
+  let last = -1, n = 0, mark = 0;
   const tick = (now: number) => {
     requestAnimationFrame(tick);
+    if (last < 0) last = mark = now; // the browser's clock for frames, never our own: that one can lie ahead of it
+    if (now < last) return;
     g.frame((now - last) / 1000); last = now; n++;
     if (now - mark >= 1000) { g.fps.push((n * 1000) / (now - mark)); if (g.fps.length > 300) g.fps.shift(); n = 0; mark = now; }
   };

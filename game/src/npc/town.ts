@@ -248,7 +248,7 @@ export class Town {
     }
     m.pathT -= dt;
     if (!m.path || m.pathT <= 0 || !m.goal || flat(m.goal, target) > 0.3) {
-      m.path = this.nav.path(b.pos, target, [this.c.hero.pelvis(), ...this.bodies().filter((x) => x !== b).map((x) => x.pos)]); m.goal = [...target]; m.pathT = 0.6 + this.c.rng() * 0.3;
+      m.path = this.nav.path(b.pos, target, [this.c.hero.pelvis(), ...this.bodies().filter((x) => x !== b).map((x) => x.pos)]); m.goal = [...target]; m.pathT = (b.blockedFor > 0.3 ? 0.5 : 1.1) + this.c.rng() * 0.4;
       if (!m.path) { b.stand(); return 'stuck'; }
     }
     while (m.path.length > 1 && b.far(m.path[0]!) < 0.2) m.path.shift();
@@ -259,10 +259,12 @@ export class Town {
     if (b.blockedFor > 5) { b.blockedFor = 0; b.stand(); return 'stuck'; }
     return 'going';
   }
+  private cam: { t: number; pos: Vec3 } = { t: -1, pos: [0, 0, 0] };
   /** would somebody standing here hide him from the player, or be in his way? */
   inView(p: Vec3, half = 0.7): boolean {
     if (activeMode(this.c) !== 'third') return false;
-    const h = this.c.hero.pelvis(), o = cameraPose(this.c).pos, dx = h[0] - o[0], dz = h[2] - o[2], l = Math.hypot(dx, dz) || 1, px = p[0] - o[0], pz = p[2] - o[2], along = (px * dx + pz * dz) / l;
+    if (this.cam.t !== this.t) this.cam = { t: this.t, pos: [...cameraPose(this.c).pos] as Vec3 };
+    const h = this.c.hero.pelvis(), o = this.cam.pos, dx = h[0] - o[0], dz = h[2] - o[2], l = Math.hypot(dx, dz) || 1, px = p[0] - o[0], pz = p[2] - o[2], along = (px * dx + pz * dz) / l;
     return along > -0.4 && along < l - 0.2 && Math.abs(px * dz - pz * dx) / l < half;
   }
   /** cost of standing at p; Infinity = not possible */

@@ -17,12 +17,12 @@ export const LENS = {
     panelBack: 1.3, panelSide: 1.95, panelUp: 2.1, panelNear: 1.0, panelFar: 1.7,
   },
   bodycam: {
-    halfDiagonal: 80 * D, /** in front of the breastbone, along the chest itself, so no pose puts it inside him */ forward: 0.25, clear: 0.21, up: 0.07, roll: 0.3, rollMax: 12 * D, follow: 9,
+    halfDiagonal: 80 * D, /** in front of the breastbone, along the chest itself, so no pose puts it inside him */ forward: 0.25, clear: 0.21, up: 0.07, roll: 0.14, rollMax: 7 * D, follow: 9,
     pitch: -32 * D, walkPitch: -42 * D, panelPitch: -9 * D, lookUp: 24 * D, lookDown: 44 * D, yawLimit: 60 * D,
   },
   turnRate: 2.0, deadZone: 0.35, walkDead: 0.08,
   /** the picture behind the title: low, from the front */
-  title: { pos: [0.3, 0.98, 3.55] as Vec3, at: [0.42, 1.2, 0] as Vec3, fov: 32 },
+  title: { pos: [0.3, 1.02, 3.75] as Vec3, at: [0.42, 1.3, 0] as Vec3, fov: 36 },
   /** how far the room camera steps aside when he stands between it and what he is after, m */
   aside: 2.1,
   /** seconds of third person after a drink, in bodycam mode */
@@ -33,7 +33,7 @@ export interface CameraPose { pos: Vec3; right: Vec3; up: Vec3; forward: Vec3; f
 interface Rig {
   yaw: number; pitch: number; roll: number; aspect: number;
   focus: Vec3; near: number; side: number; pan: number; panY: number;
-  chest: Vec3; lens: Vec3; aside: number; intro: number; bob: number; walk: number; cut: number; aim: Vec3; look: number; wired: boolean;
+  chest: Vec3; lens: Vec3; aside: number; want: number; intro: number; bob: number; walk: number; cut: number; aim: Vec3; look: number; wired: boolean;
 }
 const rigs = new WeakMap<object, Rig>();
 const START_YAW = Math.PI;
@@ -50,14 +50,14 @@ const ok = (v: number[]) => v.every(Number.isFinite);
 
 function rig(c: Ctx): Rig {
   let r = rigs.get(c.state);
-  if (!r) rigs.set(c.state, (r = { yaw: START_YAW, pitch: LENS.bodycam.pitch, roll: 0, aspect: ASPECT, focus: [0, 1, 0], near: 0, side: 1, pan: 0, panY: 0, chest: [0, 1.3, 0], lens: [0, 1.4, 0.2], aside: 0, intro: 0, bob: 0, walk: 0, cut: 0, aim: [0, 1.4, -2], look: START_YAW, wired: false }));
+  if (!r) rigs.set(c.state, (r = { yaw: START_YAW, pitch: LENS.bodycam.pitch, roll: 0, aspect: ASPECT, focus: [0, 1, 0], near: 0, side: 1, pan: 0, panY: 0, chest: [0, 1.3, 0], lens: [0, 1.4, 0.2], aside: 0, want: 0, intro: 0, bob: 0, walk: 0, cut: 0, aim: [0, 1.4, -2], look: START_YAW, wired: false }));
   return r;
 }
 export function resetLens(c: Ctx): void {
   const r = rig(c), p = c.hero.pelvis(), ch = c.hero.chest().pos;
   r.yaw = r.look = Number.isFinite(c.hero.heading) ? c.hero.heading : START_YAW;
   r.pitch = LENS.bodycam.pitch; r.roll = r.pan = r.panY = r.walk = r.cut = 0; r.side = p[0] > 0.05 ? -1 : 1;
-  r.focus = [p[0], LENS.third.lookUp, p[2]]; r.near = nearPanel(p); r.chest = [...ch]; r.aside = 0; r.lens = lensAt(c);
+  r.focus = [p[0], LENS.third.lookUp, p[2]]; r.near = nearPanel(p); r.chest = [...ch]; r.aside = r.want = 0; r.lens = lensAt(c);
   c.state.cut = 'none';
   r.aim = trace(c);
 }
@@ -144,9 +144,14 @@ export function stepLens(c: Ctx, dt: number): void {
     for (let i = 0; i < 3; i++) r.lens[i]! += (at[i]! - r.lens[i]!) * (i === 1 ? f : k(20));
     const gap = Math.min(B.clear, dot(sub(at, ch.pos), F)) - dot(sub(r.lens, ch.pos), F); // smoothing must not let him catch up with his own camera
     if (gap > 0) for (let i = 0; i < 3; i++) r.lens[i]! += F[i]! * gap;
-    // step aside when he covers what he is after
-    const ox = r.aim[0] - p[0], oz = r.aim[2] - p[2], hides = r.near < 0.5 && oz < -0.12 && oz > -1.5 && Math.abs(ox) < 0.45;
-    r.aside += ((hides ? -Math.sign(p[0] || 1) * LENS.aside * clamp(1.6 - Math.abs(ox) * 1.6, 0, 1) : 0) - r.aside) * k(2.2);
+    // step aside when he covers what he is after: the place with the clearest line, but only if it is worth the move
+    const ox = r.aim[0] - p[0], oz = r.aim[2] - p[2];
+    if (r.near < 0.5 && oz < 0.1 && Math.hypot(ox, oz) < 1.4 && !(c.input.legL || c.input.legR)) {
+      const clear = (a: number) => { const x = clamp(r.focus[0] * 0.92 + a, ROOM.minX + 0.6, ROOM.maxX - 0.6) - p[0], l = Math.hypot(x, L.back); return Math.min(0.5, Math.abs((ox * L.back + oz * x) / l)) - Math.abs(a) * 0.05 + (a === r.want ? 0.1 : 0); };
+      let best = r.want; for (const a of [-1, -0.5, 0, 0.5, 1]) if (clear(a * LENS.aside) > clear(best) + 1e-6) best = a * LENS.aside;
+      r.want = best;
+    } else r.want = 0;
+    r.aside += (r.want - r.aside) * k(2.2);
     const q = ch.rot, h = r.yaw; // chest up vector against the view's right gives his roll
     const ux = 2 * (q[0] * q[1] - q[3] * q[2]), uz = 2 * (q[1] * q[2] + q[3] * q[0]);
     const lean = ux * -Math.cos(h) + uz * Math.sin(h);

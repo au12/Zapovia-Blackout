@@ -33,7 +33,7 @@ export const FURNITURE: Record<string, { pos: Vec3; half: Vec3 }> = {
   'shelf-f11': { pos: [-3.1, 1.02, -2.12], half: [0.3, 0.02, 0.16] },
   'shelf-f12': { pos: [3.1, 0.7, -2.12], half: [0.3, 0.02, 0.16] },
   /** under the cabinet: whatever he puts down or loses at work ends up here */
-  'shelf-panel': { pos: [0.13, 0.66, -2.23], half: [0.62, 0.02, 0.07] },
+  'shelf-panel': { pos: [0.05, 0.8, -2.23], half: [0.5, 0.02, 0.07] },
   crate: { pos: [3.15, 0.25, 1.95], half: [0.24, 0.25, 0.28] },
 };
 /** Small things fixed to the walls: middle of each, and the way it faces. */

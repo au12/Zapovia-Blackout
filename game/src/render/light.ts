@@ -43,14 +43,14 @@ export function lit(m: THREE.Material, shell = false, person = false): void {
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 { vec3 zp = zWorld(), zn = inverseTransformDirection(normal, viewMatrix), zg = inverseTransformDirection(nonPerturbedNormal, viewMatrix), e = zProbe(zp, zn); float zo = 1.;
   ${shell ? `bool in_ = zp.x > -3.52 && zp.x < 3.52 && zp.z > -2.32 && zp.z < (abs(zg.y) > .7 ? 2.5 : 2.32) && zp.y > -.02;
-  if (in_) { vec4 a = texture2D(uMap, zAtlas(zp, zg)); vec3 b = texture(uVolB, ((zp+zg*.14-vec3(-5.75,-1.45,-4.25))/.25+.5)/vec3(${NX}.,${NY}.,${NZ}.)).rgb; float l = max(dot(e, LUM), 1e-4); e = a.rgb*clamp(1.+dot(b, zn-zg)/l*.8, .45, 1.7); zo = a.a; }` : ''}
+  if (in_) { vec4 a = texture2D(uMap, zAtlas(zp, zg)); vec3 b = texture(uVolB, ((zp+zg*.14-vec3(-5.75,-1.45,-4.25))/.25+.5)/vec3(${NX}.,${NY}.,${NZ}.)).rgb; float l = max(dot(e, LUM), 1e-4); e = a.rgb*clamp(1.+dot(b, zn-zg)/l*.8, .45, 1.7); zo = a.a; e *= mix(.35, 1., smoothstep(.15, .95, zo)); }` : ''}
   e += zNear(zp, zn, uHitPos, uHitCol, .12)*zo;
   irradiance += 3.14159*e;
   // shiny things show a picture of this very room, as bright as the light that really reaches them
   float zl = dot(e, LUM); radiance *= clamp(zl*uRoom, 0., 1.6)*mix(1., zo, .7); iblIrradiance *= 0.;
   #ifdef MIRROR
   if (uMirrorOn > 0.) { vec4 c = uMirrorM*vec4(zp, 1.); vec2 q = c.xy/c.w + (zn.xz-zg.xz)*vec2(.22,-.22); vec2 g = smoothstep(vec2(0.), vec2(.04), q)*smoothstep(vec2(1.), vec2(.96), q); float k = uMirrorOn*g.x*g.y*step(0., c.w);
-    float ro = material.roughness; vec3 m = textureLod(uMirror, q, clamp(ro*9., 0., 6.)).rgb; radiance = mix(radiance, min(m, vec3(14.)), k*smoothstep(.75, .4, ro)); }
+    float ro = material.roughness; vec3 m = textureLod(uMirror, q, clamp(ro*9., 0., 6.)).rgb; radiance = mix(radiance, min(m, vec3(14.)), k*smoothstep(.8, .45, ro))*2.4; } // old wax: more shine than bare stone
   #endif
 }`);
     // the bare bulb lights what its shadow lamp below does not reach

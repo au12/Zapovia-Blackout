@@ -34,7 +34,7 @@ export function options(w: Town, m: Mind): Task[] {
   /* life goes on behind the door */
   add({ id: 'home', mood: 'calm', score: full ? 32 : 10, max: rnd(12, 22) }, function* () {
     if (!(yield* walkTo(w, m, w.home(m, 1.25), 0.2))) return false;
-    for (;;) { b.stand(DOORS[f].yaw + rnd(-2.4, 2.4)); w.pose(m, m.candle ? 'candle' : pick(['none', 'fiddle', 'fold', 'none'] as const)); if (lvl >= 1 && m.grudge.hero > 12) w.bark(id, 'mutter', hot(m, 'hero') * 0.6, 22); yield* wait(rnd(3, 7), idle); }
+    for (;;) { b.stand(DOORS[f].yaw + rnd(-1.3, 1.3)); w.pose(m, m.candle ? 'candle' : pick(['none', 'fiddle', 'fold', 'none'] as const)); if (lvl >= 1 && m.grudge.hero > 12) w.bark(id, 'mutter', hot(m, 'hero') * 0.6, 22); yield* wait(rnd(3, 7), idle); }
   });
 
   /* the door opens a crack, an eye, then either a step out or the door again */
@@ -67,7 +67,7 @@ export function options(w: Town, m: Mind): Task[] {
   });
 
   /* curiosity: come out and look */
-  if (m.nosy > 26 && m.fear < 40 && roam) add({ id: 'watch', mood: 'curious', score: 18 + m.nosy * 0.3, max: 20 }, function* () {
+  if (m.nosy > 26 && m.fear < 40 && roam) add({ id: 'watch', mood: 'curious', score: 18 + Math.min(20, m.nosy * 0.3), max: 20 }, function* () {
     rest('watch', rnd(20, 30)); w.pose(m, hands()); const at = w.spot(m, near(w, m, hero.pelvis(), 2.1), 1.8); if (inside) { w.ajar(m, 0.5); yield* wait(rnd(0.5, 1), () => { m.look = 'hero'; }); }
     if (!(yield* walkTo(w, m, at, 0.2, undefined, 12, () => 'hero'))) return false; face(m, hero.pelvis()); w.pose(m, m.candle ? 'candle' : 'fold');
     yield* wait(1, () => { m.look = 'hero'; }); w.bark(id, hero.fallen ? 'fell' : 'curious', 0, 12); if (hero.fallen && m.p.kind > 0.8) w.pose(m, 'gasp');
@@ -177,14 +177,16 @@ export function options(w: Town, m: Mind): Task[] {
     if (need > 12 || called) add({ id: 'steady', mood: 'helping', score: 24 + need + (called ? 40 : 0) + dir.mercy * 15, max: 24, about: 'hero', end() { b.gestures.hold = {}; b.low = false; dir.end(id); rest('steady', 8); } }, function* () {
       dir.begin(id); w.pose(m, 'reach'); let calm = 0, on = 0;
       const back = (d: number): Vec3 => { const p = hero.pelvis(), h = hero.heading; return [p[0] - Math.sin(h) * d, 0, p[2] - Math.cos(h) * d]; };
-      for (let t = 0; ; t += DT) { const p = hero.pelvis(), q = back(0.72), at = hero.fallen ? near(w, m, p, 0.85) : w.nav.isFree(q) ? q : near(w, m, p, 0.72); m.look = 'hero'; if (t > 11) return false; const r = w.go(m, at, 0.14, DT, 1.1); if (r === 'there' || (b.far(p) < 0.95 && r !== 'going')) break; if (r === 'stuck') return false; yield; }
+      for (let t = 0; ; t += DT) { const p = hero.pelvis(), q = back(0.72), at = hero.fallen ? near(w, m, p, 0.68) : w.nav.isFree(q) ? q : near(w, m, p, 0.72); m.look = 'hero'; if (t > 11) return false; const r = w.go(m, at, 0.14, DT, 1.1); if (r === 'there' || (b.far(p) < 0.95 && r !== 'going')) break; if (r === 'stuck') return false; yield; }
       w.bark(id, 'haul', 0); w.tell(id, 'haul', 'hero');
       for (;;) {
         const p = hero.pelvis(), h = hero.heading, d = b.far(p), sx = Math.cos(h), sz = -Math.sin(h); on += DT; m.look = calm > 1 ? 'hero' : [p[0], p[1], p[2]];
         if (!w.powered(f)) { b.gestures.hold = {}; w.pose(m, 'gasp'); w.bark(id, 'letgo', 0.5); w.tell(id, 'letgo', 'hero'); yield* wait(1.2, () => { m.look = DOORS[f].pos; }); return; }
         if (d > 1.5) return; // he walked out of her hands
         // both fists on the waistband, one each side of the spine
-        const k = 0.13, y = p[1] + 0.05, bk = 0.13; b.low = p[1] < 0.55; b.gestures.hold.l = [p[0] - Math.sin(h) * bk - sx * k, y, p[2] - Math.cos(h) * bk - sz * k]; b.gestures.hold.r = [p[0] - Math.sin(h) * bk + sx * k, y, p[2] - Math.cos(h) * bk + sz * k];
+        const k = 0.13, y = p[1] + 0.05, bk = 0.17; b.low = p[1] < 0.55;
+        if (b.low) { const u = b.yaw(p), lx = Math.cos(u) * k, lz = -Math.sin(u) * k, nx = -Math.sin(u) * 0.1, nz = -Math.cos(u) * 0.1; b.gestures.hold.l = [p[0] + nx + lx, p[1] + 0.13, p[2] + nz + lz]; b.gestures.hold.r = [p[0] + nx - lx, p[1] + 0.13, p[2] + nz - lz]; }
+        else b.gestures.hold.l = [p[0] - Math.sin(h) * bk - sx * k, y, p[2] - Math.cos(h) * bk - sz * k]; if (!b.low) b.gestures.hold.r = [p[0] - Math.sin(h) * bk + sx * k, y, p[2] - Math.cos(h) * bk + sz * k];
         const v = w.sim.vel(hero.body.part('pelvis')), sp = Math.hypot(v[0], v[2]); // she goes where he goes, a step behind
         if (d > 0.92) b.move(Math.min(1, 0.35 + sp), b.yaw(back(0.7))); else b.stand(b.yaw(p));
         const s = Math.min(1, 130 / (90 * sp + 1e-3)) * b.gestures.held('r'); hero.pull([-v[0] * 90 * s, (hero.fallen ? 230 : 150) * b.gestures.held('r'), -v[2] * 90 * s]);

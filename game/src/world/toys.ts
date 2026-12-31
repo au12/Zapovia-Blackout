@@ -2,7 +2,6 @@
 import type { ActorId, BodyId, FlatId, Quat, Side, Vec3 } from '../contract';
 import { DOORS, FIXTURES, FURNITURE, STAIRS } from '../layout';
 import type { HeroItem, HeroX } from '../hero';
-import { job } from '../rules/job';
 import { dist, type Kit } from './kit';
 import { shapeMesh } from './mesh';
 import type { PropDef } from './props';
@@ -161,7 +160,7 @@ export class Toys {
   untape(f: FlatId): boolean { if (this.tapedBell !== f || this.k.byHero('tape')) return false; this.tapedBell = null; return true; }
   /** where a lost tool turns up: near the work once the cabinet is open */
   slot(id: string, open: boolean): Vec3 | null {
-    const i = ['test-lamp', 'tape', 'fork', 'bottle'].indexOf(id), s = FURNITURE['shelf-panel']!, m = job(this.k.c).mercy; if (i < 0 || !open || (id === 'bottle' && m < 1)) return null;
-    return [s.pos[0] + [-0.33, 0.05, 0.3, 0.54][i]!, s.pos[1] + 0.02, s.pos[2] + 0.02];
+    const i = ['test-lamp', 'tape', 'fork'].indexOf(id), s = FURNITURE['shelf-panel']!; if (i < 0 || !open) return null;
+    return [s.pos[0] + [-0.25, 0.08, 0.3][i]!, s.pos[1] + 0.02, s.pos[2] + 0.02];
   }
 }

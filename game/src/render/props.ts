@@ -5,7 +5,8 @@ import { DOORS, LEVERS, PANEL, STUDS } from '../layout';
 import type { WorldX } from '../world';
 import type { Batch, Slot } from './batch';
 import { bevelBox } from './geo';
-import { TOYS, text } from './toys';
+import { print } from './materials';
+import { TOYS, line } from './toys';
 
 type V = Vec3;
 const Q = Math.PI / 2, TAU = Math.PI * 2;
@@ -19,7 +20,7 @@ const SMALL = 0.03;
 export class Maker {
   private readonly slot: Slot;
   constructor(readonly id: string, private readonly batch: Batch, private readonly cast: boolean, on = false) { this.slot = batch.slot(id, null, on); }
-  private give(geo: THREE.BufferGeometry, m: string, slot: Slot) { geo.computeBoundingSphere(); this.batch.add(geo, m, slot, this.cast && m !== RUST && m !== SOOT && geo.boundingSphere!.radius > SMALL); }
+  private give(geo: THREE.BufferGeometry, m: string, slot: Slot) { geo.computeBoundingSphere(); this.batch.add(geo, m, slot, this.cast && !m.startsWith('stain') && m !== SOOT && geo.boundingSphere!.radius > SMALL); }
   put(geo: THREE.BufferGeometry, m: string, at: V = [0, 0, 0], rot: V = [0, 0, 0], slot = this.slot): this { this.give(geo.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rot)).setPosition(...at)), m, slot); return this; }
   /** a part that moves or changes on its own: it gets slot `id:name` */
   lone(name: string, geo: THREE.BufferGeometry, m: string, at: V = [0, 0, 0]): Slot { const s = this.batch.slot(`${this.id}:${name}`, this.slot); s.position.set(...at); this.batch.add(geo, m, s, false); return s; }
@@ -31,16 +32,22 @@ export class Maker {
   ball(r: number, m: string, at?: V) { return this.put(new THREE.SphereGeometry(r, round(r), Math.max(4, round(r) - 4)), m, at); }
   turned(m: string, ...p: [number, number][]) { return this.put(new THREE.LatheGeometry(p.map(([x, y]) => new THREE.Vector2(x, y)), 40), m); }
   wire(r: number, m: string, ...p: V[]) { return this.put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map((v) => new THREE.Vector3(...v))), (p.length - 1) * (r < 0.0025 ? 4 : 10), r, r < 0.0025 ? 4 : 8), m); }
+  /** a printed plate facing +Z, `px` pixels wide */
+  print(w: number, h: number, at: V, px: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, rot?: V) { const r = print(px, Math.round((px * h) / w), draw), g = new THREE.PlaneGeometry(w, h), U = g.attributes.uv!; for (let i = 0; i < 4; i++) U.setXY(i, r[0] + U.getX(i) * (r[2] - r[0]), r[1] + U.getY(i) * (r[3] - r[1])); return this.put(g, 'print', at, rot); }
   /** a slotted screw facing +Z */
   screw(x: number, y: number, z: number, r = 0.007) { this.tube(r, r, 0.004, STEEL, [x, y, z], true, 8); return this.box(r * 1.6, r * 0.3, 0.001, SOOT, [x, y, z + 0.0021], [0, 0, x * 40 + y * 17]); }
 }
 type Make = (m: Maker) => void;
-/** a ragged stain facing +Z, `n` specks around it; same seed, same stain */
-const stain = (m: Maker, mat: string, x: number, y: number, z: number, w: number, h: number, seed: number, n = 9) => {
-  const blob = (r: number, k: number, lobes = 0) => { const s = new THREE.Shape(); const N = lobes ? 40 : 9; for (let i = 0; i <= N; i++) { const a = (i / N) * TAU, q = r * (0.8 + 0.12 * Math.sin(a * 2 + k) + 0.07 * Math.sin(a * 5 + k * 2.3) + lobes * Math.sin(a * 13 + k * 5)); if (i) s.lineTo(Math.cos(a) * q, Math.sin(a) * q); else s.moveTo(Math.cos(a) * q, Math.sin(a) * q); } return new THREE.ShapeGeometry(s); };
-  m.put(blob(0.5, seed, 0.03).scale(w, h, 1), mat, [x, y, z]);
-  for (let i = 0; i < n; i++) { const a = seed + i * 2.4, d = 0.42 + 0.22 * Math.abs(Math.sin(i * 5.1 + seed)); m.put(blob(0.003 + 0.009 * Math.sin(i * 3.7 + seed) ** 4, i), mat, [x + Math.cos(a) * w * d, y + Math.sin(a) * h * d, z + 0.0001]); }
+/** a soft ragged stain facing +Z, `n` smaller ones around it; same seed, same stain */
+const stain = (m: Maker, mat: string, x: number, y: number, z: number, w: number, h: number, seed: number, n = 9, edge: [number, number] = [9, 9]) => {
+  if (w > h * 2.6) { const k = Math.ceil(w / (h * 1.9)); for (let i = 0; i < k; i++) stain(m, mat, x - w / 2 + ((i + 0.5) * w) / k, y, z, (w / k) * 1.15, h * (0.7 + 0.5 * Math.abs(Math.sin(seed + i * 2.2))), seed + i, 1, edge); return; }
+  const c = mat === SOOT ? 'stain:#080605' : 'stain:#54260f', one = (W: number, H: number, X: number, Y: number, k: number) => { const g = new THREE.PlaneGeometry(W, H), U = g.attributes.uv!, P = g.attributes.position!, a = k * 2.1, o = Math.cos(a), s = Math.sin(a); for (let i = 0; i < 4; i++) { P.setXY(i, Math.max(-edge[0] - X, Math.min(edge[0] - X, P.getX(i))), Math.max(-edge[1] - Y, Math.min(edge[1] - Y, P.getY(i)))); const u = P.getX(i) / W, v = P.getY(i) / H; U.setXY(i, 0.5 + (u * o - v * s) * 0.72, 0.5 + (u * s + v * o) * 0.72); } m.put(g, c, [X, Y, z]); };
+  one(w * 1.9, h * 1.9, x, y, seed); for (let i = 0; i < Math.min(3, n); i++) { const a = seed + i * 2.4; one(w * 0.7, h * 0.8, x + Math.cos(a) * w * 0.5, y + Math.sin(a) * h * 0.5, i + seed); }
 };
+
+/** specks and scratches of whatever is under the print */
+const worn = (g: CanvasRenderingContext2D, w: number, h: number, n: number) => { for (let i = 0; i < n; i++) { const a = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1, b = Math.abs(Math.sin(i * 78.233) * 12543.123) % 1; g.fillStyle = i % 3 ? 'rgba(70,45,28,.35)' : 'rgba(175,185,165,.55)'; g.fillRect(a * w, b * h, 1 + ((i * 7) % 9), 1 + (i % 4)); } };
+const label = (m: Maker, s: string, w: number, h: number, at: V, bg: string, ink: string, rot?: V) => m.print(w, h, at, Math.round(w * 2600), (g, W, H) => { g.fillStyle = bg; g.fillRect(0, 0, W, H); g.fillStyle = ink; line(g, s, W / 2, H * 0.8, H * 0.82); worn(g, W, H, 12); }, rot);
 
 /* ---------- loose things ---------- */
 const bottle: Make = (m) => {
@@ -113,7 +120,7 @@ const bell: Make = (m) => { m.box(0.06, 0.08, 0.016, CREAM, [0, 0, -0.004]).box(
 /** a sheet of old steel with a folded rim, rust at the bottom edge, a pull handle at `grip` */
 const sheet = (w: number, h: number, d: number, m: Maker, grip: [number, number], hinge: 1 | -1, flat = false) => {
   m.box(w * 2, h * 2, d * 2, PAINT); for (const s of [-1, 1]) m.box(w * 2, 0.014, d * 2 + 0.006, PAINT, [0, s * (h - 0.007), 0]).box(0.014, h * 2, d * 2 + 0.006, PAINT, [s * (w - 0.007), 0, 0]);
-  for (let i = 0, n = Math.round(w * 14); i < n; i++) stain(m, RUST, -w + 0.05 + (i / Math.max(1, n - 1)) * (w * 2 - 0.1), -h + 0.03, d + 0.0005 + i * 0.00004, 0.16, 0.045 + 0.03 * Math.abs(Math.sin(i * 2.7)), i * 1.9, 4); for (const y of [-0.6, 0.6]) m.tube(0.008, 0.008, 0.07, STEEL, [-hinge * (w - 0.002), y * h, 0.004], false, 10);
+  for (let i = 0, n = Math.round(w * 14); i < n; i++) stain(m, RUST, -w + 0.05 + (i / Math.max(1, n - 1)) * (w * 2 - 0.1), -h + 0.03, d + 0.0005 + i * 0.00004, 0.16, 0.045 + 0.03 * Math.abs(Math.sin(i * 2.7)), i * 1.9, 4, [w - 0.016, h - 0.016]); for (const y of [-0.6, 0.6]) m.tube(0.008, 0.008, 0.07, STEEL, [-hinge * (w - 0.002), y * h, 0.004], false, 10);
   if (flat) { m.box(0.03, 0.1, 0.003, STEEL, [grip[0], grip[1], d + 0.001]).box(0.014, 0.076, 0.002, SOOT, [grip[0], grip[1], d + 0.003]); return; } // a finger slot: the outer door closes 1 cm in front of it
   m.tube(0.006, 0.006, 0.02, STEEL, [grip[0], grip[1] + 0.03, d + 0.01], true, 10).tube(0.006, 0.006, 0.02, STEEL, [grip[0], grip[1] - 0.03, d + 0.01], true, 10).put(new THREE.CapsuleGeometry(0.0075, 0.07, 3, 8), BLACK, [grip[0], grip[1], d + 0.022]);
 };
@@ -121,8 +128,9 @@ const sheet = (w: number, h: number, d: number, m: Maker, grip: [number, number]
 const danger = (m: Maker, x: number, y: number, z: number, r: number) => { const t = (k: number) => new THREE.CylinderGeometry(r * k, r * k, 0.001, 3); m.put(t(1), SOOT, [x, y, z], [-Q, 0, 0]).put(t(0.86), AMBER, [x, y, z + 0.0006], [-Q, 0, 0]).box(r * 0.12, r * 0.5, 0.001, SOOT, [x + r * 0.08, y + r * 0.1, z + 0.0014], [0, 0, -0.45]).box(r * 0.12, r * 0.5, 0.001, SOOT, [x - r * 0.08, y - r * 0.14, z + 0.0014], [0, 0, -0.45]); };
 const doorHandle: Make = (m) => {
   sheet(0.55, 0.45, 0.008, m, [0.22, -0.08], 1); danger(m, -0.1, 0.1, 0.0092, 0.11);
-  for (const [x, y, w, h] of [[-0.42, -0.3, 0.16, 0.07], [0.43, -0.34, 0.12, 0.1], [0.4, 0.36, 0.2, 0.04], [-0.47, 0.33, 0.07, 0.13], [0.1, -0.39, 0.3, 0.05]] as const) stain(m, RUST, x, y, 0.0087 + Math.abs(x) * 0.0006, w, h, x * 31 + y * 7, 12); // rust blooms
-  m.box(1.09, 0.05, 0.0012, RED, [0, 0.372, 0.0086]); text(m, 'ELECTRICAL', -0.17, 0.372, 0.0098, 0.03, CREAM); text(m, '400 V', 0.36, 0.372, 0.0098, 0.03, CREAM); m.box(0.19, 0.075, 0.001, PAPER, [0.33, 0.19, 0.0088], [0, 0, -0.05]); for (let i = 0; i < 4; i++) m.box(0.15 - i * 0.02, 0.005, 0.001, SOOT, [0.325, 0.212 - i * 0.014, 0.0096], [0, 0, -0.05]); // a notice
+  for (const [x, y, w, h] of [[-0.42, -0.3, 0.16, 0.07], [0.43, -0.34, 0.12, 0.1], [0.4, 0.36, 0.2, 0.04], [-0.47, 0.33, 0.07, 0.13], [0.1, -0.39, 0.3, 0.05]] as const) stain(m, RUST, x, y, 0.0087 + Math.abs(x) * 0.0006, w, h, x * 31 + y * 7, 12, [0.53, 0.43]); // rust blooms
+  m.print(1.04, 0.062, [0, 0.378, 0.0088], 1400, (g, w, h) => { g.fillStyle = '#8f2318'; g.fillRect(0, 0, w, h); g.fillStyle = 'rgba(214,206,184,.95)'; line(g, 'ELECTRICAL SWITCHBOARD No. 4', w * 0.04, h * 0.76, h * 0.72, 'left'); line(g, '400 V', w * 0.97, h * 0.76, h * 0.72, 'right'); worn(g, w, h, 90); });
+  m.print(0.21, 0.13, [0.33, 0.21, 0.0096], 420, (g, w, h) => { g.fillStyle = '#d9d0b2'; g.fillRect(0, 0, w, h); g.fillStyle = '#7d1f18'; line(g, 'REGULATION 40', w / 2, h * 0.24, 46); g.fillStyle = '#2a2420'; line(g, 'Open only when rated.', w / 2, h * 0.45, 32); line(g, 'If it hums, hum back.', w / 2, h * 0.62, 32); line(g, 'Do not lick.', w / 2, h * 0.79, 32); worn(g, w, h, 40); }, [0, 0, -0.05]);
   for (let i = 0; i < 6; i++) m.box(0.11, 0.005, 0.003, SOOT, [-0.4, 0.12 - i * 0.016, 0.0085]); m.tube(0.013, 0.013, 0.006, BRASS, [0.22, 0.02, 0.011], true).box(0.003, 0.01, 0.002, SOOT, [0.22, 0.02, 0.0145]);
 };
 const coverFlats: Make = (m) => { sheet(0.385, 0.42, 0.006, m, [0.325, -0.08], 1, true); danger(m, -0.03, 0.03, 0.0072, 0.09); m.box(0.2, 0.05, 0.001, PAPER, [-0.03, -0.12, 0.0068]).box(0.15, 0.007, 0.001, RED, [-0.03, -0.112, 0.0075]).box(0.11, 0.005, 0.001, SOOT, [-0.03, -0.128, 0.0075]); for (const x of [-0.36, 0.36]) for (const y of [-0.39, 0.39]) m.screw(x, y, 0.0105, 0.009); m.tube(0.014, 0.014, 0.003, RED, [0.325, 0.0, 0.007], true); };
@@ -141,8 +149,7 @@ const frontDoor = (f: FlatId): Make => (m) => {
   else for (let i = 0; i < 6; i++) m.box(0.135, h * 2 - 0.02, 0.008, skin, [-w + 0.075 + i * 0.146, 0, z + 0.004]);
   m.box(0.05, 0.17, 0.006, BRASS, [w - 0.1, -0.03, z + 0.013]).tube(0.009, 0.009, 0.04, BRASS, [w - 0.1, -0.02, z + 0.028], true).ball(0.024, BRASS, [w - 0.1, -0.02, z + 0.05]).box(0.004, 0.018, 0.002, SOOT, [w - 0.1, -0.085, z + 0.017]);
   m.box(0.11, 0.07, 0.004, ENAMEL, [0, 0.62, z + 0.02]).tube(0.011, 0.011, 0.006, BRASS, [0, 0.5, z + 0.016], true).tube(0.007, 0.007, 0.002, SOOT, [0, 0.5, z + 0.02], true);
-  const n = f.slice(1), seg = (x: number, on: string) => { const S: Record<string, [number, number, number, number]> = { a: [0, 0.019, 0.018, 0.005], b: [0.008, 0.01, 0.005, 0.02], c: [0.008, -0.01, 0.005, 0.02], d: [0, -0.019, 0.018, 0.005], e: [-0.008, -0.01, 0.005, 0.02], f: [-0.008, 0.01, 0.005, 0.02], g: [0, 0, 0.018, 0.005] }; for (const k of on) { const [a, b, c, d] = S[k]!; m.box(c, d, 0.002, BLUE, [x + a, 0.62 + b, z + 0.0225]); } };
-  const digit: Record<string, string> = { '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '6': 'afgedc' }; seg(-0.02, digit[n[0]!]!); seg(0.02, digit[n[1]!]!); for (const y of [-0.7, 0.7]) m.tube(0.009, 0.009, 0.1, STEEL, [-w, y, z], false, 10);
+  label(m, f.slice(1), 0.104, 0.064, [0, 0.62, z + 0.0225], '#e6e2d2', '#1f3f78'); for (const y of [-0.7, 0.7]) m.tube(0.009, 0.009, 0.1, STEEL, [-w, y, z], false, 10);
 };
 
 const MAKE: Record<string, Make> = {
@@ -178,6 +185,9 @@ function cabinet(batch: Batch): void {
     m.box(0.05, 0.016, 0.001, PAPER, [p[0], p[1] - 0.042, wall + 0.009]).box(0.03, 0.005, 0.001, id.startsWith('stud-l') ? RED : id === 'stud-pe' ? GREEN : BLUE, [p[0], p[1] - 0.042, wall + 0.01]);
     if (n12) { stain(m, SOOT, p[0], p[1] + 0.05, wall + 0.0085, 0.1, 0.17, 2, 16); stain(m, SOOT, p[0] + 0.012, p[1] + 0.01, back + 0.0225, 0.075, 0.05, 5, 6); } // what is left of a bad joint
   }
+  // what is what, for whoever comes next
+  (['11', '12', '13'] as const).forEach((n, i) => { const x = [-0.42, -0.16, 0.1][i]!; label(m, n, 0.062, 0.034, [x + 0.085, 1.70, wall + 0.0094], '#ddd4b8', '#231f1b', [0, 0, 0.03 * (i - 1)]); }); for (const [t, y, c] of [['L', 1.48, '#a62b1f'], ['N', 1.26, '#2f5fa8']] as const) label(m, t, 0.034, 0.034, [-0.5, y, wall + 0.0094], '#ddd4b8', c);
+  label(m, 'MAIN', 0.1, 0.034, [0.4, 1.60, wall + 0.0094], '#8f2318', '#e2dac2');
   // housings the levers come out of
   for (const [id, p] of Object.entries(LEVERS)) if (id === 'lever-main') { m.box(0.16, 0.24, 0.014, WHITE, [p[0], p[1], wall + 0.015]); for (const x of [-0.035, 0.035]) for (const y of [-0.08, 0.08]) m.box(0.02, 0.03, 0.03, COPPER, [p[0] + x, p[1] + y, wall + 0.03]); m.box(0.012, 0.03, 0.02, COPPER, [p[0] - 0.05, p[1], wall + 0.028]).box(0.012, 0.03, 0.02, COPPER, [p[0] + 0.05, p[1], wall + 0.028]); }
     else { m.box(0.1, 0.13, 0.012, BLACK, [p[0], p[1], wall + 0.014]); for (const s of [-1, 1]) m.box(0.022, 0.13, 0.03, BLACK, [p[0] + s * 0.039, p[1], wall + 0.03]).screw(p[0] + s * 0.039, p[1] + 0.05, wall + 0.046, 0.005); m.box(0.06, 0.014, 0.001, PAPER, [p[0], p[1] + 0.078, wall + 0.009]); }

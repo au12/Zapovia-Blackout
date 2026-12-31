@@ -27,7 +27,7 @@ const TOP = 0.92, lie = (axis: 'x' | 'z'): Quat => (axis === 'x' ? [0, 0, Math.S
 
 export const PROPS: PropDef[] = [
   // west stand
-  { id: 'test-lamp', label: 'Test lamp', shape: { capsule: [0.09, 0.022] }, pos: [-0.2, 0.704, -2.2], rot: lie('x'), mass: 0.25, color: 0xc9a227, needed: true, tool: true },
+  { id: 'test-lamp', label: 'Test lamp', shape: { capsule: [0.09, 0.022] }, pos: [-0.2, 0.844, -2.2], rot: lie('x'), mass: 0.25, color: 0xc9a227, needed: true, tool: true },
   { id: 'sign', label: 'Sign: MEN AT WORK', shape: { box: [0.13, 0.09, 0.006] }, pos: [-3.15, TOP + 0.008, -0.42], rot: lie('z'), mass: 0.3, color: 0xd8b02a, needed: true, tool: true },
   { id: 'tape', label: 'Tape', shape: { cylinder: [0.025, 0.055] }, pos: [-3.08, TOP + 0.027, -1.17], mass: 0.2, color: 0x24272b, needed: true },
   { id: 'fork', label: 'Serving fork', shape: { box: [0.15, 0.008, 0.018] }, pos: [-3.2, TOP + 0.01, -1.0], mass: 0.2, color: 0xb9bcc0, ohms: 0.01, span: true, needed: true },

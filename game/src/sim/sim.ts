@@ -2,16 +2,26 @@
 import { HUMANOID, RagdomSim } from 'ragdom';
 import type * as THREE from 'three';
 import type { BodyId, BodyOpts, Contact, Hit, Quat, Sim, Vec3 } from '../contract';
-import { HERO_START } from '../layout';
+import { HERO_START, STEPS } from '../layout';
 import { axisAngle, localDistance, qconj, qmul, qrot, thinness, toRagdomShape, volume, type Shape } from './shapes';
 
 export const FIXED_DT = 1 / 60;
 /** Props share the hero's collision group, so a held prop can ignore the hand that holds it. */
 const HERO_GROUP = 0;
+/** Gennady is rounder than ragdom's mannequin: belly, seat and thighs as thick as his overalls, so his arms stay outside them. */
+const GIRTH: Record<string, any> = {
+  pelvis: { halfExtents: [0.165, 0.085, 0.115] }, spine_lower: { halfExtents: [0.15, 0.09, 0.125] }, spine_upper: { halfExtents: [0.145, 0.11, 0.11] },
+  thigh_l: { radius: 0.08 }, thigh_r: { radius: 0.08 },
+};
+const HERO = { ...HUMANOID, parts: HUMANOID.parts.map((p: any) => GIRTH[p.name] ? { ...p, shape: { ...p.shape, ...GIRTH[p.name] } } : p) } as typeof HUMANOID;
 /** Loose things are put back when they leave this box (metres). Wider than the room: vestibules and stairs. */
 export const BOUNDS = { min: [-6, -4, -6] as Vec3, max: [6, 6, 6] as Vec3 };
 const MAX_PROP_SPEED = 14;
 const HIT_SPEED = 0.35;
+/** an animated neighbor weighs infinitely much to the solver: what his feet hit leaves no faster than a kick */
+const KICK_SPEED = 2.2;
+/** solver velocity iterations per substep (ragdom's default is 40) */
+const ITERATIONS = 20;
 
 export interface SimOptions {
   seed?: number; heroPos?: Vec3; heroHeading?: number;
@@ -61,7 +71,8 @@ export async function createSim(o: SimOptions = {}): Promise<SimX> {
     : { impulseSubsteps: 4, impulseFrames: 8, severeSubsteps: 6, severeFrames: 4, fastSubsteps: 3, fastFrames: 2 };
   const ragdom = await RagdomSim.create({ seed: o.seed ?? 1, world: { quality } });
   const world: any = ragdom.world, backend: any = world.backend;
-  const hero = ragdom.spawn({ definition: HUMANOID, position: o.heroPos ?? HERO_START, heading: o.heroHeading ?? Math.PI, balance: false, injury: false, falls: 'old' });
+  backend.setVelocityIterations?.(ITERATIONS);
+  const hero = ragdom.spawn({ definition: HERO, position: o.heroPos ?? HERO_START, heading: o.heroHeading ?? Math.PI, balance: false, injury: false, falls: 'old' });
 
   const recs = new Map<BodyId, Rec>();
   const joints = new Map<number, JointRec>();
@@ -96,9 +107,9 @@ export async function createSim(o: SimOptions = {}): Promise<SimX> {
     const mass = b.mass ?? Math.max(0.05, volume(b.shape) * 600), thin = thinness(b.shape);
     const id: BodyId = backend.createBody({
       name: b.tag, motion, layer: motion === 'static' ? 'world' : 'prop', shape: toRagdomShape(b.shape),
-      position: b.pos, rotation: b.rot ?? [0, 0, 0, 1], mass, friction: b.friction ?? 0.7, restitution: b.restitution ?? 0,
+      position: b.pos, rotation: b.rot ?? [0, 0, 0, 1], mass, friction: b.friction ?? 0.7, restitution: b.restitution ?? (motion === 'dynamic' && mass > 0.1 ? (mass < 1.5 ? 0.22 : 0.08) : 0),
       // wire links (0.1 kg or less) swing out in a few seconds instead of half a minute
-      linearDamping: motion === 'dynamic' && mass <= 0.1 ? 0.9 : 0.05, angularDamping: motion === 'dynamic' ? (mass <= 0.1 ? 1.5 : 0.25) : 0.05,
+      linearDamping: motion === 'dynamic' && mass <= 0.1 ? 0.9 : 0.05, angularDamping: motion === 'dynamic' ? (mass <= 0.1 ? 1.5 : 'sphere' in b.shape || 'cylinder' in b.shape ? 0.12 : 0.25) : 0.05, // round things roll
       ...(motion === 'dynamic' ? { group: HERO_GROUP, reportContacts: true, ccd: b.ccd ?? thin < 0.09 } : {}),
     });
     const s = b.shape;
@@ -161,8 +172,24 @@ export async function createSim(o: SimOptions = {}): Promise<SimX> {
       const r = moving[i]!, k = i * 13;
       if (r.motion !== 'dynamic') continue;
       if (!finite(curr, k, 13) || curr[k]! < BOUNDS.min[0] || curr[k]! > BOUNDS.max[0] || curr[k + 1]! < BOUNDS.min[1] || curr[k + 1]! > BOUNDS.max[1] || curr[k + 2]! < BOUNDS.min[2] || curr[k + 2]! > BOUNDS.max[2]) { rescue(r); continue; }
+      // squeezed through the floor by somebody's shoe: back on top of it, at rest
+      if (curr[k + 1]! < -0.05 && curr[k + 2]! < STEPS.z - 0.05) {
+        const p: Vec3 = [Math.max(-3.3, Math.min(3.3, curr[k]!)), thinness(r.shape) + 0.02, Math.max(-2.1, Math.min(2.1, curr[k + 2]!))];
+        backend.setBodyPose(r.id, p, r.homeR); backend.setBodyVelocity(r.id, [0, 0, 0], [0, 0, 0]); snap(r); continue;
+      }
       const v = Math.hypot(curr[k + 7]!, curr[k + 8]!, curr[k + 9]!);
       if (v > MAX_PROP_SPEED) { const f = MAX_PROP_SPEED / v; backend.setBodyVelocity(r.id, [curr[k + 7]! * f, curr[k + 8]! * f, curr[k + 9]! * f], [curr[k + 10]!, curr[k + 11]!, curr[k + 12]!]); }
+    }
+  };
+  const kicks = (): void => {
+    const c = backend.contacts;
+    for (let i = 0; i < c.count; i++) for (const [x, y] of [[c.bodyA[i]!, c.bodyB[i]!], [c.bodyB[i]!, c.bodyA[i]!]] as const) {
+      const r = recs.get(x);
+      if (r?.motion !== 'dynamic' || r.slot < 0 || r.mass <= 0.1) continue;
+      const w = world.partOf(y);
+      if (!w || w.character === hero.core) continue;
+      const k = r.slot * 13, v = Math.hypot(curr[k + 7]!, curr[k + 8]!, curr[k + 9]!);
+      if (v > KICK_SPEED) { const f = KICK_SPEED / v; backend.setBodyVelocity(x, [curr[k + 7]! * f, curr[k + 8]! * f, curr[k + 9]! * f], [curr[k + 10]! * f, curr[k + 11]! * f, curr[k + 12]! * f]); }
     }
   };
   /** characters: a broken body starts again where it last was whole */
@@ -213,7 +240,7 @@ export async function createSim(o: SimOptions = {}): Promise<SimX> {
     ragdom.step();
     prev.set(curr);
     if (ids.length) backend.readStates(ids, curr);
-    guard(); guardCharacters();
+    guard(); kicks(); guardCharacters();
     for (const [id, j] of [...joints]) {
       if (j.maxForce === Infinity) continue;
       j.over = jointForce(id) > j.maxForce ? j.over + 1 : 0;

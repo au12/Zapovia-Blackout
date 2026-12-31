@@ -4,6 +4,7 @@ import { HERO_START } from '../layout';
 import type { SimX } from '../sim';
 import { activeMode, aimPoint, aimRay, lookYaw } from '../camera';
 import { BODY, createHeroBody, type HeroBody } from './body';
+import { weight } from '../input/cursor';
 import { Gait } from './gait';
 import { HandSpring, Still } from './hands';
 import { TUNE } from './tuning';
@@ -49,12 +50,12 @@ interface Arm { spring: HandSpring; press: number; was: boolean; held: HeroItem 
   /** tapped: the arm goes there and stays until it has it. `free` = a bare spot, `t` seconds so far */
   latch: { item: HeroItem | null; t: number } | null; key: boolean; keyT: number;
   /** the world took the thing out of his hand: this press is used up */
-  spent: boolean; /** what the label said when the key went down */ said: HeroItem | null; face: number; /** the switch position when he took hold of a lever */ lever: string | null }
+  spent: boolean; /** what the label said when the key went down */ said: HeroItem | null; /** nearest the hand has come, for how long it came no nearer, and a pause to try again */ best: number; stuck: number; rest: number; face: number; /** the switch position when he took hold of a lever */ lever: string | null }
 
 export function createHero(): Module & HeroX {
   let c: Ctx, sim: SimX, body: HeroBody, stage: Stage = 0;
   const gait = new Gait(), still = new Still(), off: (() => void)[] = [];
-  const arm = (): Arm => ({ spring: new HandSpring(), press: 0, was: false, held: null, closing: null, target: null, sip: 0, dry: false, rel: null, recent: null, recentT: 0, aim: null, nearT: 0, heldT: 0, latch: null, key: false, keyT: 0, spent: false, said: null, face: 0, lever: null });
+  const arm = (): Arm => ({ spring: new HandSpring(), press: 0, was: false, held: null, closing: null, target: null, sip: 0, dry: false, rel: null, recent: null, recentT: 0, aim: null, nearT: 0, heldT: 0, latch: null, key: false, keyT: 0, spent: false, said: null, best: 9, stuck: 0, rest: 0, face: 0, lever: null });
   const arms: Record<Side, Arm> = { L: arm(), R: arm() };
   const rise = { done: 0, need: 2, failed: 0 };
   let downFor = 0, lastKey: Side | null = null, keys = { L: false, R: false }, rescued = false, rising = false;
@@ -80,7 +81,7 @@ export function createHero(): Module & HeroX {
   /** remember what he is after, and keep his own arm from knocking it over */
   function after(s: Side, it: HeroItem | null): void {
     const a = arms[s]; if (a.aim === it) return;
-    a.aim = it; a.nearT = 0;
+    a.aim = it; a.nearT = 0; a.best = 9; a.stuck = 0; a.rest = 0;
     if (it && loose(it)) ghost(s, it);
   }
   /** things his arm passes through for now; solid again only once the arm is clear, or it would fling them */
@@ -114,7 +115,7 @@ export function createHero(): Module & HeroX {
       if (t < 0.1 || t > depth + 0.5 || d >= r) continue;
       const away = dist(g, sh);
       if (away > TUNE.hand.shoulderToPalm + own + (i === a.aim ? 0.1 : 0)) { if (away < TUNE.hand.far && d / r < farScore) { far = i; farScore = d / r; } continue; }
-      const k = (d / r) * (i === a.aim ? 0.75 : i.owner ? 1.3 : 1);
+      const k = (d / r) * (i === a.aim ? 0.75 : weight(c, i));
       if (k >= score) continue;
       best = i; score = k; at = g;
     }
@@ -179,7 +180,7 @@ export function createHero(): Module & HeroX {
     const ray = aimRay(c), depth = dist(aimPoint(c), ray.origin); let best: HeroItem | null = null, bd = 1;
     for (const i of c.world.interactables.values() as Iterable<HeroItem>) {
       if (i.snap === false || i === arms.L.held || i === arms.R.held) continue;
-      const v = sub(i.gripPoint(), ray.origin), t = v[0] * ray.dir[0] + v[1] * ray.dir[1] + v[2] * ray.dir[2], k = dist(v, mul(ray.dir, t)) / Math.max(TUNE.hand.stick, i.catchRadius) * (i.owner ? 1.3 : 1); // other people's things give way to his own
+      const v = sub(i.gripPoint(), ray.origin), t = v[0] * ray.dir[0] + v[1] * ray.dir[1] + v[2] * ray.dir[2], k = dist(v, mul(ray.dir, t)) / Math.max(TUNE.hand.stick, i.catchRadius) * weight(c, i); // other people's things give way to his own
       if (t > 0.1 && t < depth + 0.5 && k < bd) { bd = k; best = i; }
     }
     return best;
@@ -194,7 +195,7 @@ export function createHero(): Module & HeroX {
     }
     if (!loose(it)) return { goal: it.gripPoint(), p: { point: it.gripPoint(), item: null } };
     const p = pick(s);
-    a.face = p.face ? a.face + dt : 0;
+    a.face = p.face && (on || !(c.input.legL || c.input.legR)) ? a.face + dt : 0; // the pointer crossing his face on the way somewhere is not a drink
     if ((!p.face && c.state.cut === 'none') || (on && a.press <= dt)) a.dry = false; // one lift, one measure: look away, or press again, for the next
     if (p.face && !a.dry && (on || a.face > TUNE.mouth.dwell)) return { goal: p.point, p };
     const reach = dist(p.point, sh);
@@ -242,6 +243,12 @@ export function createHero(): Module & HeroX {
       if (l > TUNE.hand.reach) goal = add(sh, mul(d, TUNE.hand.reach / l));
       a.rel = sub(goal, sh);
       if (p.item && loose(p.item)) goal = over(s, p.item, goal);
+      if (p.item) { // caught on the cabinet door or on himself: let the arm drop, then come up in front again
+        const far = dist(p.item.gripPoint(), body.hand(s));
+        if (far < a.best - 0.02) { a.best = far; a.stuck = 0; } else if (far > 0.2) a.stuck += dt;
+        if (a.stuck > TUNE.hand.stuck) { a.stuck = 0; a.best = 9; a.rest = 0.45; }
+        if (a.rest > 0) { a.rest -= dt; const h = body.heading; goal = add(sh, [Math.sin(h) * 0.22, -0.5, Math.cos(h) * 0.22]); a.spring.reset(body.hand(s)); }
+      }
       const got = catchable(s, p.item);
       if (got) { a.recent = got; a.recentT = TUNE.hand.late; } else a.recentT -= dt;
       const seen = got ?? p.item ?? p.far ?? null;

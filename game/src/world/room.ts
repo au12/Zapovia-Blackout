@@ -24,6 +24,12 @@ export function buildRoom(sim: Sim): Record<string, BodyId> {
   // the gate: a neighbor's walking body passes it, the hero and loose things do not
   box('gate', [STAIRS.x - STAIRS.width / 2, 0, R.maxZ + 0.04], [STAIRS.x + STAIRS.width / 2, 2.4, R.maxZ + 0.08]);
 
+  // the same in each real doorway, chest high: the neighbors see over it and walk through, he is a guest who is not invited
+  for (const f of ['f11', 'f12', 'f13'] as FlatId[]) {
+    const d = DOORS[f], w = d.width / 2, a = 0.09, b = 0.13;
+    if (f === 'f13') box('gate', [R.minX - b, 0, d.pos[2] - w], [R.minX - a, 1.15, d.pos[2] + w]); else box('gate', [d.pos[0] - w, 0, R.minZ - b], [d.pos[0] + w, 1.15, R.minZ - a]);
+  }
+
   // vestibules: two side walls and a back wall, 1.4 m wide
   for (const f of ['f11', 'f12', 'f13'] as FlatId[]) {
     const d = DOORS[f], w = 0.7, deep = VESTIBULE;

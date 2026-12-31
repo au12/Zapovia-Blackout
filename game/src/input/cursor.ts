@@ -3,6 +3,7 @@
  * so he can walk there while a trackpad is frozen by held keys. Arrow keys hop from thing to thing. Runs headless.
  */
 import type { Ctx, Interactable, Vec3 } from '../contract';
+import { job } from '../rules/job';
 import { activeMode, aimPoint, aimRay, lookYaw, project } from '../camera';
 
 type Anchor = { id: string } | { at: Vec3 } | { face: true };
@@ -13,6 +14,8 @@ export const CURSOR = {
   /** how fast the cursor finds the real pointer again */ join: 2.5,
   repeatAfter: 0.35, repeat: 0.2, hop: 0.12,
 };
+/** Things close together share the pointer: what the job needs wins, toys and other people's things give way. */
+export const weight = (c: Ctx, i: Interactable): number => (job(c).target === i.id ? 0.65 : i.owner || (i as { toy?: unknown }).toy ? 1.5 : 1);
 const clamp = (v: number, m = 0.97) => Math.max(-m, Math.min(m, v));
 const len = (v: number[]) => Math.hypot(...v);
 
@@ -53,7 +56,7 @@ export class Cursor {
     let best: string | null = null, bd = 1;
     for (const i of this.things()) {
       if (this.holds(i.id) || (i as { snap?: boolean }).snap === false) continue;
-      const [d, t] = off(i.gripPoint()), k = d / Math.max(i.catchRadius, CURSOR.stick) * (i.owner ? 1.3 : 1);
+      const [d, t] = off(i.gripPoint()), k = d / Math.max(i.catchRadius, CURSOR.stick) * weight(c, i);
       if (t > 0.1 && t < depth + 0.5 && k < bd) { bd = k; best = i.id; }
     }
     if (best) { this.anchor = { id: best }; return; }

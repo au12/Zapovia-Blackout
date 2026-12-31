@@ -70,8 +70,8 @@ def wall(name, L, seed, big, soot=(), pipes=(), text=None):
     top = np.array([.56, .545, .50], 'f4') * grain * (.86 + .22 * wide[..., None]); g = step(1.55, 2.8, Y)
     dirt = np.clip(g ** 2 * .34 + step(.5, .85, streak) * g * .5 + step(.6, .95, mid) * .16 + step(.55, .8, streak2) * g ** 3 * .45, 0, .86); top = mix(top, np.array([.12, .10, .075]) * (.6 + fine[..., None]), dirt)
     patch = step(.0, .012, .33 - np.abs(X - 5.05)) * step(.0, .012, .27 - np.abs(Y - .98)) if name == 'wallN' else 0
-    brush = noise(h, w, .012, seed + 9, 3, 14, 1); band = noise(h, w, .8, seed + 10, 3); teal = np.array([.085, .300, .262], 'f4') * (.84 + .2 * brush[..., None] * .8 + .22 * (band[..., None] - .4)); fresh = step(.62, .63, noise(h, w, 1.1, seed + 11, 2)); teal = mix(teal, teal * np.array([.9, 1.06, 1.08]), fresh * .5)
-    if name == 'wallN': teal = mix(teal, np.array([.10, .40, .30]) * (.85 + .3 * brush[..., None]), patch * np.ones_like(mid)); off = off * (1 - patch)
+    brush = noise(h, w, .012, seed + 9, 3, 14, 1); band = noise(h, w, .8, seed + 10, 3); teal = np.array([.085, .300, .262], 'f4') * (.90 + .08 * brush[..., None] + .22 * (band[..., None] - .4)); fresh = step(.62, .63, noise(h, w, 1.1, seed + 11, 2)); teal = mix(teal, teal * np.array([.9, 1.06, 1.08]), fresh * .5)
+    if name == 'wallN': teal = mix(teal, np.array([.085, .335, .275]) * (.95 + .1 * brush[..., None]), patch * np.ones_like(mid)); off = off * (1 - patch)
     edgeY = 1.5 + (noise(1, w, .5, seed + 12, 4) - .5) * .012; lower = step(.0015, -.0015, Y - edgeY); line = step(.0125, .0105, np.abs(Y - 1.5 - (noise(1, w, .3, seed + 13, 4) - .5) * .008))
     col = mix(top, teal, lower); col = mix(col, np.array([.22, .045, .03]) * (.8 + .4 * fine[..., None]), line)
     # dirt people leave: scuffs by the floor, a greasy band at shoulder height, runs under the line
@@ -96,11 +96,11 @@ def floor():
     """7 x 4.8 m, z = 2.5 at the bottom row... seen from above with the north wall on top"""
     h, w = int(4.8 * P), 7 * P; r = np.random.default_rng(5); Z = (-2.3 + (np.arange(h) + .5) / P)[:, None].astype('f4'); X = (-3.5 + (np.arange(w) + .5) / P)[None].astype('f4')
     fine = noise(h, w, .04, 71, 5); mid = noise(h, w, .4, 72, 6); wide = noise(h, w, 1.5, 73, 4)
-    a = tile(load('Terrazzo005/Terrazzo005_1K-JPG_Color.jpg'), h, w, .31); b = tile(load('Terrazzo013/Terrazzo013_1K-JPG_Color.jpg'), h, w, .30, .2, .3)
-    a = a * .62 + a.mean((0, 1)) * .38; b = b * .62 + b.mean((0, 1)) * .38
+    a = tile(load('Terrazzo005/Terrazzo005_1K-JPG_Color.jpg'), h, w, .235); b = tile(load('Terrazzo013/Terrazzo013_1K-JPG_Color.jpg'), h, w, .21, .2, .3)
+    a = a * .5 + a.mean((0, 1)) * .5; b = b * .5 + b.mean((0, 1)) * .5
     slab = 1.0; ix, iz = np.floor((X + 3.5) / slab), np.floor((Z + 2.3) / slab * 1.0); tone = np.random.default_rng(9).random((8, 8)); t = tone[np.clip(iz.astype(int), 0, 7)[:, 0]][:, np.clip(ix.astype(int), 0, 7)[0]]
     col = a * np.array([.74, .66, .54]) ; red = b * np.array([.62, .5, .38]); col = mix(col, red, (np.asarray(t) > .8).astype('f4')) * (.72 + .22 * t[..., None])
-    border = ((np.abs(X) > 3.22) | (Z < -2.02)); col = col * .8; col = np.where(border[..., None], a * np.array([.20, .10, .07]) * 1.6, col); 
+    border = ((np.abs(X) > 3.22) | (Z < -2.02)); col = col * .62; col = np.where(border[..., None], a * np.array([.20, .10, .07]) * 1.6, col); 
     jx, jz = np.abs((X + 3.5) / slab - np.round((X + 3.5) / slab)) * slab, np.abs((Z + 2.3) / slab - np.round((Z + 2.3) / slab)) * slab; j = np.maximum(step(.0045, .003, jx) * np.ones_like(Z), step(.0045, .003, jz) * np.ones_like(X)); be = np.minimum(np.abs(np.abs(X) - 3.22), np.where(np.abs(X) < 3.22, np.abs(Z + 2.02), 9)); j = np.where(border, 0, j); brass = np.maximum(j, step(.005, .0035, be))
     # where forty years of feet went: stairs to the doors and to the panel
     def seg(x0, z0, x1, z1, rad): dx, dz = x1 - x0, z1 - z0; k = np.clip(((X - x0) * dx + (Z - z0) * dz) / (dx * dx + dz * dz), 0, 1); return np.exp(-(np.hypot(X - x0 - k * dx, Z - z0 - k * dz) / rad) ** 2)
@@ -113,7 +113,7 @@ def floor():
     col = mix(col, np.array([.05, .032, .018]), drops * .45); paint = step(.90, .905, noise(h, w, .02, 75, 3) * .6 + noise(h, w, .7, 76, 3) * .42) * step(-1.2, -2.1, Z); col = mix(col, np.array([.098, .315, .262]), paint * .9)
     sc = lines(r, 150, h, w, 0, 4.8, .35, 1.5); col = mix(col, col * 1.45, sc * .3)
     col = mix(col, np.array([.45, .29, .10]) * (.5 + .6 * mid[..., None]), brass * .85)
-    rough = .30 + .2 * mid + .10 * fine - np.clip(path, 0, 1) * .14 + grime * .34 + chips * .5 + drops * .2 + soft * .3 + sc * .1 - brass * .05; puddly = step(.60, .72, noise(h, w, .9, 77, 6)) * step(.4, .0, np.hypot((X + 1.55) / 2.2, (Z + 1.3) / 1.6) - .45); rough = rough * (1 - puddly * .75) + .05 * puddly; col = mix(col, col * .55, puddly)
+    rough = .24 + .2 * mid + .10 * fine - np.clip(path, 0, 1) * .14 + grime * .34 + chips * .5 + drops * .2 + soft * .3 + sc * .1 - brass * .05; puddly = step(.60, .72, noise(h, w, .9, 77, 6)) * step(.4, .0, np.hypot((X + 1.55) / 2.2, (Z + 1.3) / 1.6) - .45); rough = rough * (1 - puddly * .75) + .05 * puddly; col = mix(col, col * .55, puddly)
     height = (fine - .5) * .00025 * (1 - puddly) - chips * .0022 - soft * .0018 + (noise(h, w, 1.2, 78, 3) - .5) * .006 + brass * .0003 - sc * .00012 + (.5 - np.mod(t * 7.3, 1)) * .0006
     save('floor', col, height, np.clip(rough, .05, .95))
 

@@ -7,6 +7,7 @@ import type { ActorId, Ctx, FlatId, Side, Vec3 } from '../contract';
 import { ROOM } from '../layout';
 import type { NpcViewX } from '../npc/types';
 import * as sound from '../audio/index';
+import { ease, safeStep } from './ease';
 import { activeMode, cameraPose } from '../camera/index';
 import { floats, shadowOf, thin, type Cast } from './cast-low';
 import { firstPersonFor, loadFirstPerson, type FirstPerson } from './herobody';
@@ -36,18 +37,19 @@ interface Actor {
   id: ActorId; character: any; skin: RagdomSkin; faces: THREE.SkinnedMesh[]; hands: Record<Side, Hand>; halves: Half[]; inv: THREE.Matrix4[]; skeleton: THREE.Skeleton; head: number; chest: number;
   eyes: Eyes; dart: THREE.Vector2; dartT: number; blinkT: number; blink: number;
   headParts: THREE.Object3D[]; fp: FirstPerson | null; hidden: boolean; shade: THREE.SkinnedMesh; ball: THREE.Sphere; pelvis: THREE.Matrix4; swap: { mesh: THREE.Mesh; full: THREE.BufferGeometry; less: THREE.BufferGeometry }[]; far: boolean; mats: THREE.Material[];
-  talk: number; mouth: number; e: Mood; seed: number; breath: number;
+  talk: number; mouth: number; e: Mood; seed: number; breath: number; /** the chest as the physics left it */ ribs: THREE.Matrix4; ribbed: THREE.Matrix4;
 }
 const m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4(), chain = new THREE.Matrix4(), hm = new THREE.Matrix4(), dp = new THREE.Matrix4(), dc = new THREE.Matrix4(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
-const ease = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt)), clamp = THREE.MathUtils.clamp;
+const clamp = THREE.MathUtils.clamp;
 const PICS = ['twill', 'wool', 'knit', 'terry', 'cord', 'pores', 'strands', 'floral', 'scarf', 'suit', 'suit_n', 'shoes', 'shoes_n', 'hair_dark', 'lashes', 'teeth', 'tongue', 'boots', 'dress', 'feltboots', 'feltboots_n', 'slip_t', 'slip_t_n', 'slip_o', 'slip_o_n'];
 
-export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (part: number) => void): Promise<Cast> {
+export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (part: number) => void): Promise<Cast & { has: Set<ActorId> }> {
   const high = atLeast('high'), base = 'models/hi/', names = Object.values(MODEL), roots = new Map<string, THREE.Object3D>(), T = new Map<string, THREE.Texture>(), tl = new THREE.TextureLoader(), gl = new GLTFLoader();
   const pics = [...PICS, ...names.flatMap((n) => [`skin_${n}`, `skin_${n}_n`])], all = pics.length + names.length; let got = 0; const tick = () => progress?.(++got / all);
-  await Promise.all([MeshoptSimplifier.ready, loadFirstPerson(), ...names.map((n) => gl.loadAsync(`${base}${n}.glb`).then((g) => { roots.set(n, g.scene); tick(); })), ...pics.map((n) => tl.loadAsync(`${base}${n}.webp`).then((t) => {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = high ? 8 : 4; t.flipY = false; if (!/_n$|^(twill|wool|knit|terry|cord|pores)$/.test(n)) t.colorSpace = THREE.SRGBColorSpace; T.set(n, t); tick();
-  }))]);
+  await Promise.all([MeshoptSimplifier.ready, loadFirstPerson(), ...names.map((n) => gl.loadAsync(`${base}${n}.glb`).then((g) => { roots.set(n, g.scene); }, () => console.warn(`cast: no ${n} at this quality, the light one stands in`)).then(tick)), ...pics.map((n) => tl.loadAsync(`${base}${n}.webp`).then((t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = high ? 8 : 4; t.flipY = false; if (!/_n$|^(twill|wool|knit|terry|cord|pores)$/.test(n)) t.colorSpace = THREE.SRGBColorSpace; T.set(n, t);
+  }, () => { if (!n.startsWith('skin_')) throw new Error(`missing picture ${n}`); }).then(tick))]);
+  const has = new Set((Object.keys(MODEL) as ActorId[]).filter((id) => roots.has(MODEL[id]) && T.has(`skin_${MODEL[id]}`))); if (!has.size) throw new Error('no people at this quality');
   const t_ = (n: string) => T.get(n)!;
   const cloth = (color: number, weave: string, repeat: number, depth: number, rough = 0.92, more: Partial<Cloth> = {}) => clothMaterial({ color, rough, weave: t_(weave), repeat, depth, ...more, sheen: high ? more.sheen : 0 });
   const plain = (color: number, roughness: number, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness, vertexColors: true });
@@ -154,14 +156,14 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
     };
     const shade = shadowOf(skin, { rigid: [] } as never, high ? 5200 : 3200, collar - 0.05); shade.bind(skeleton, new THREE.Matrix4()); shade.frustumCulled = true; shade.boundingSphere = ball; for (const m of skin.meshes) m.castShadow = false; skin.object.add(shade);
     const fp = id === 'hero' ? firstPersonFor({ meshes: skin.meshes.filter((m) => !headParts.includes(m)), headParts, names: skeleton.bones.map((b) => b.name), bones: skeleton.bones, restY: (n) => at(bone(n)).y }) : null;
-    return { id, character, skin, faces, hands: { L: hand('l'), R: hand('r') }, halves, inv, skeleton, head: bone('head'), chest: bone('spine_03'), eyes: eyes ?? eyeMaterial(0, 0).eyes, dart: new THREE.Vector2(), dartT: 0, blinkT: 1 + Math.random() * 3, blink: 0, headParts, fp, hidden: false, shade, ball, pelvis: skin.bones[bone('pelvis')]!.matrixWorld, swap, far: false, mats, talk: 0, mouth: 0, e: { anger: 0, fear: 0, surprise: 0, joy: 0, sad: 0 }, seed: id.length * 1.7 + id.charCodeAt(0), breath: 0 };
+    return { id, character, skin, faces, hands: { L: hand('l'), R: hand('r') }, halves, inv, skeleton, head: bone('head'), chest: bone('spine_03'), eyes: eyes ?? eyeMaterial(0, 0).eyes, dart: new THREE.Vector2(), dartT: 0, blinkT: 1 + Math.random() * 3, blink: 0, headParts, fp, hidden: false, shade, ball, pelvis: skin.bones[bone('pelvis')]!.matrixWorld, swap, far: false, mats, talk: 0, mouth: 0, e: { anger: 0, fear: 0, surprise: 0, joy: 0, sad: 0 }, seed: id.length * 1.7 + id.charCodeAt(0), breath: 0, ribs: new THREE.Matrix4(), ribbed: new THREE.Matrix4() };
   }
   function drop(a: Actor) { a.fp?.dispose(); a.shade.geometry.dispose(); a.skeleton.dispose(); a.skin.dispose(); for (const m of a.mats) m.dispose(); }
 
   function body(a: Actor, dt: number, effort: number) {
     const B = a.skin.bones; a.breath += dt * (1.5 + effort * 2.6); // ribs widen, more after a fall or a shout
     const k = 1 + (0.008 + 0.014 * effort) * Math.sin(a.breath), rest = m2.copy(a.inv[a.chest]!); m1.copy(rest).invert(); // scale about the chest's own rest place, in rest axes
-    v.setFromMatrixPosition(m1); m3.makeTranslation(v.x, v.y, v.z).scale(w.set(k, 1, 1 + (k - 1) * 1.6)).multiply(m1.makeTranslation(-v.x, -v.y, -v.z)); m1.copy(rest).multiply(m3).multiply(hm.copy(rest).invert()); B[a.chest]!.matrixWorld.multiply(m1);
+    v.setFromMatrixPosition(m1); m3.makeTranslation(v.x, v.y, v.z).scale(w.set(k, 1, 1 + (k - 1) * 1.6)).multiply(m1.makeTranslation(-v.x, -v.y, -v.z)); m1.copy(rest).multiply(m3).multiply(hm.copy(rest).invert()); const M = B[a.chest]!.matrixWorld; if (!M.equals(a.ribbed)) a.ribs.copy(M); M.multiplyMatrices(a.ribs, m1); a.ribbed.copy(M);
     for (const h of a.halves) {
       dp.multiplyMatrices(B[h.parent]!.matrixWorld, a.inv[h.parent]!); dc.multiplyMatrices(B[h.child]!.matrixWorld, a.inv[h.child]!);
       qa.setFromRotationMatrix(dp).slerp(qb.setFromRotationMatrix(dc), 0.5); v.copy(h.pivot).applyMatrix4(dc); w.copy(h.pivot).applyQuaternion(qa); h.bone.matrixWorld.compose(v.sub(w), qa, ONE);
@@ -205,7 +207,7 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
   const off = [ctx.bus.on('subtitle', (e) => { const a = actors.get(e.who); if (a) a.talk = Math.min(4, e.sec * 0.8); }), ctx.bus.on('hero:shock', () => { shock = 0.9; }), ctx.bus.on('hero:fall', () => { puff = 1; }), ctx.bus.on('hero:drink', () => { grimace = 1.6; })];
   const indoors = (n: NpcViewX) => { const f = HOME[n.id]; return !!f && (n.pos[2] < ROOM.minZ - 0.1 || Math.abs(n.pos[0]) > ROOM.maxX + 0.1) && ctx.world.doorOpen(f) < 0.01; };
   function actor(id: ActorId, character: any, visible: boolean): Actor | null {
-    if (!character) return null; let a = actors.get(id) ?? null; if (a && a.character !== character) { drop(a); actors.delete(id); a = null; } if (!a) { a = make(id, character); actors.set(id, a); character.sample?.(1); }
+    if (!character || !has.has(id)) return null; let a = actors.get(id) ?? null; if (a && a.character !== character) { drop(a); actors.delete(id); a = null; } if (!a) { a = make(id, character); actors.set(id, a); character.sample?.(1); }
     a.skin.visible = visible; a.ball.center.setFromMatrixPosition(a.pelvis); return a;
   }
   /** plainer meshes far from the lens, or while the wide fisheye picture is drawn */
@@ -213,9 +215,10 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
   const eye = new THREE.Vector3(), FAR = high ? 9 : 4, moodOf = (n: Partial<NpcViewX>): Mood => n.emotion ?? { anger: n.mood === 'furious' ? 1 : n.mood === 'angry' ? 0.7 : 0.35 * (n.anger ?? 0), fear: n.mood === 'scared' ? 0.9 : 0, surprise: 0, joy: 0, sad: n.mood === 'pleading' ? 0.8 : 0 };
 
   return {
+    has,
     wide(on) { for (const a of actors.values()) if (a.skin.visible && a.id !== 'hero') detail(a, on || a.ball.center.distanceTo(eye) > FAR); },
     frame(_alpha, dt) {
-      if (gone) return; dt = Math.min(dt, 0.1); t += dt; shock = Math.max(0, shock - dt); puff = Math.max(0, puff - dt * 0.2); grimace = Math.max(0, grimace - dt); eye.set(...cameraPose(ctx).pos);
+      if (gone) return; dt = safeStep(dt); t += dt; shock = Math.max(0, shock - dt); puff = Math.max(0, puff - dt * 0.2); grimace = Math.max(0, grimace - dt); eye.set(...cameraPose(ctx).pos);
       const h = actor('hero', (ctx.sim as any).heroCharacter, true);
       if (h) {
         const hero = ctx.hero as any, pose = (s: Side): Bend => { if (shock > 0) return HANDS.fist; if (ctx.hero.held(s)) return HANDS.grip; if (hero.target?.(s)?.ready) return HANDS.ready; if (s === 'L' ? ctx.input.handL : ctx.input.handR) return HANDS.reach; return ctx.hero.fallen ? HANDS.open : HANDS.rest; };

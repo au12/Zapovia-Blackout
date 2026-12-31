@@ -7,7 +7,10 @@ export type { Cast };
 
 /** Picks the people for this machine: small and light at Low, the full ones above. Swaps them when the setting changes while playing. */
 export async function createCast(ctx: Ctx, scene: THREE.Scene, progress?: (part: number) => void): Promise<Cast> {
-  const build = async (rich: boolean, p?: (part: number) => void): Promise<Cast> => { if (rich) try { return await createPeople(ctx, scene, p); } catch (e) { console.error('cast: falling back to the light people', e); } return createCastLow(ctx, scene, p); };
+  const build = async (rich: boolean, p?: (part: number) => void): Promise<Cast> => { if (rich) try {
+    const full = await createPeople(ctx, scene, p); if (full.has.size >= 5) return full;
+    const light = await createCastLow(ctx, scene, undefined, full.has); return { wide(on) { full.wide(on); light.wide(on); }, frame(a, dt) { full.frame(a, dt); light.frame(a, dt); }, dispose() { full.dispose(); light.dispose(); } };
+  } catch (e) { console.error('cast: falling back to the light people', e); } return createCastLow(ctx, scene, p); };
   let rich = ceiling(ctx.settings.quality) !== 'low', cast = await build(rich, progress), gone = false, busy = false;
   const change = async (t: Tier) => {
     const want = t !== 'low' && ceiling(ctx.settings.quality) !== 'low'; if (want === rich || busy || gone) return; busy = true;

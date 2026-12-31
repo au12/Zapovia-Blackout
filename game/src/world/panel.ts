@@ -1,5 +1,6 @@
 /** The cabinet: sealed covers, levers, studs, wire ends that clamp, conductors wedged across studs, tape and the test lamp. */
 import type { BodyId, Vec3 } from '../contract';
+import type { HeroX } from '../hero';
 import { LEVERS, PANEL, SOCKETS, STUDS } from '../layout';
 import { NODE, type SwitchId } from '../circuit';
 import { localDistance, qconj, qrot } from '../sim/shapes';
@@ -180,7 +181,9 @@ export class Panel {
       if (e.barred && dist(p, this.place(e.barred)) > P.away) e.barred = null;
       if (h && !e.at) {
         let best: string | null = null, bd = P.touch;
-        for (const id of e.targets) if (this.shown.has(id) && id !== e.barred && !this.taken(id, e)) { const d = dist(p, this.place(id)); if (d < bd) { bd = d; best = id; } }
+        // the stud he points at wins over the ones the wire brushes on the way there
+        const want = h.by === 'hero' ? (k.c.hero as Partial<HeroX>).target?.(h.side)?.id : null, only = want && e.targets.includes(want) && this.shown.has(want) && want !== e.barred && !this.taken(want, e) ? want : null;
+        for (const id of e.targets) if ((!only || id === only) && this.shown.has(id) && id !== e.barred && !this.taken(id, e)) { const d = dist(p, this.place(id)); if (d < bd) { bd = d; best = id; } }
         if (best) this.touchOn(e, best);
       }
       if (e.at && e.barred !== e.at) {

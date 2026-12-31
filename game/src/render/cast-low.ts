@@ -6,6 +6,7 @@ import { RagdomSkinSource, type RagdomSkin } from 'ragdom/three';
 import type { ActorId, Ctx, FlatId, NpcView, Side } from '../contract';
 import { ROOM } from '../layout';
 import type { NpcViewX } from '../npc/types';
+import { ease, safeStep } from './ease';
 import { activeMode } from '../camera/index';
 import { SHADOW } from './batch';
 import { dress, type Kit } from './costume';
@@ -30,7 +31,7 @@ interface Actor {
 }
 
 const m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4(), chain = new THREE.Matrix4(), hm = new THREE.Matrix4();
-const ease = (a: number, b: number, k: number, dt: number) => a + (b - a) * (1 - Math.exp(-k * dt));
+
 
 /** fewer triangles over the same vertices */
 export function thin(index: ArrayLike<number>, pos: Float32Array, want: number, error: number): Uint32Array { return MeshoptSimplifier.simplify(Uint32Array.from(index), pos, 3, Math.floor(want) * 3, error)[0] as Uint32Array; }
@@ -52,7 +53,7 @@ const SHADE = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 export interface Cast { /** lighter people while the fisheye's wide picture is drawn */ wide(on: boolean): void; frame(alpha: number, dt: number): void; dispose(): void }
 
 /** Resolves when the people are loaded (or failed to). */
-export async function createCastLow(ctx: Ctx, scene: THREE.Scene, progress?: (part: number) => void): Promise<Cast> {
+export async function createCastLow(ctx: Ctx, scene: THREE.Scene, progress?: (part: number) => void, skip: ReadonlySet<ActorId> = new Set()): Promise<Cast> {
   const loader = new GLTFLoader(), models = new Map<Model, THREE.Object3D>();
   const sources = new Map<string, { def: any; source: RagdomSkinSource; morphs: THREE.BufferAttribute[]; names: string[] }>();
   const actors = new Map<ActorId, Actor>();
@@ -160,7 +161,7 @@ export async function createCastLow(ctx: Ctx, scene: THREE.Scene, progress?: (pa
   const indoors = (n: NpcView) => { const f = HOME[n.id]; return !!f && (n.pos[2] < ROOM.minZ - 0.1 || Math.abs(n.pos[0]) > ROOM.maxX + 0.1) && ctx.world.doorOpen(f) < 0.01; };
 
   function frameActor(id: ActorId, character: any, visible: boolean, dt: number): Actor | null {
-    if (!character) return null;
+    if (!character || skip.has(id)) return null;
     let a = actors.get(id) ?? null;
     if (a && a.character !== character) { drop(a); actors.delete(id); a = null; }
     if (!a) { a = make(id, character); if (!a) return null; actors.set(id, a); character.sample?.(1); }
@@ -172,7 +173,7 @@ export async function createCastLow(ctx: Ctx, scene: THREE.Scene, progress?: (pa
     wide(on) { for (const a of actors.values()) if (a.skin.visible) for (const l of a.light) l.mesh.geometry = on ? l.less : l.full; },
     frame(_alpha, dt) {
       if (gone) return;
-      dt = Math.min(dt, 0.1); t += dt;
+      dt = safeStep(dt); t += dt;
       const h = frameActor('hero', (ctx.sim as any).heroCharacter, true, dt);
       if (h) {
         const closed = (s: Side) => { if (ctx.hero.held(s)) return 0.9; const near = (ctx.hero as any).target?.(s); return near?.ready ? 0.55 : (s === 'L' ? ctx.input.handL : ctx.input.handR) ? 0.08 : 0.25; };

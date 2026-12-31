@@ -6,7 +6,7 @@ import { STAIR_FOOT } from './nav';
 import type { Town } from './town';
 import { flat } from './types';
 
-export const OFFICER = { delay: 12, speed: 0.7, reach: 0.95, windup: 1.1, slip: 1.1, pull: 60, rest: 4, notesEvery: 9, notes: 2.4, leaveAt: 48, grace: 2 };
+export const OFFICER = { delay: 12, speed: 0.7, reach: 0.95, windup: 1.1, slip: 1.03, pull: 48, rest: 4, notesEvery: 9, notes: 2.4, leaveAt: 48, grace: 2 };
 export class Officer {
   state: 'away' | 'coming' | 'climb' | 'chase' | 'reach' | 'hold' | 'rest' | 'notes' | 'wait' | 'warn' | 'listen' | 'leave' = 'away'; private heard = -99; private grabs = 0;
   t = 0; private walked = 0; private path: Vec3[] | null = null; private pathT = 0; private upFor = 9; private slipT = 0;
@@ -60,10 +60,11 @@ export class Officer {
         if (this.t > O.windup * (this.grabs ? 1 : 1.45) * (1 + 0.5 * w.director.mercy) && d < O.reach + 0.12) { this.set('hold'); this.grabs++; this.slipT = 0; this.say('hold', 0.8); w.tell('officer', 'hold', 'hero'); c.bus.emit('police', { state: 'holding' }); }
         break;
       case 'hold': {
-        b.stand(b.yaw(p)); b.gesture('reach'); { const q = hero.chest().pos, h = b.gestures.hold, sx = Math.cos(b.heading) * 0.13, sz = -Math.sin(b.heading) * 0.13; if (d < 1.05) { h.l = [q[0] + sx, q[1] + 0.12, q[2] + sz]; h.r = [q[0] - sx, q[1] + 0.12, q[2] - sz]; } else b.gestures.hold = {}; }
+        if (d > 0.86 && this.t < 0.45) b.move(0.4, b.yaw(p)); else b.stand(b.yaw(p)); // he leans in; only walking on gets away
+        b.gesture('reach'); { const c0 = hero.chest().pos, q: Vec3 = [c0[0] - Math.sin(b.heading) * 0.19, c0[1], c0[2] - Math.cos(b.heading) * 0.19], h = b.gestures.hold, sx = Math.cos(b.heading) * 0.13, sz = -Math.sin(b.heading) * 0.13; if (d < 1.05) { h.l = [q[0] + sx, q[1] + 0.12, q[2] + sz]; h.r = [q[0] - sx, q[1] + 0.12, q[2] - sz]; } else b.gestures.hold = {}; }
         if (hero.fallen) { this.letGo(false); this.set('wait'); break; } // slid out of his jacket
-        this.slipT = d > O.slip ? this.slipT + dt : 0; if (this.slipT > 0.1) { this.letGo(true); break; }
-        const f = Math.min(O.pull, Math.max(0, (d - 0.72) * 260)), k = f / (d || 1); hero.pull([(b.pos[0] - p[0]) * k, 0, (b.pos[2] - p[2]) * k]); break;
+        this.slipT = this.t > 0.5 && d > O.slip ? this.slipT + dt : 0; if (this.slipT > 0.1) { this.letGo(true); break; }
+        const f = Math.min(O.pull * (this.grabs > 1 ? 1 : 0.4) * Math.min(1, 0.45 + this.t * 0.25), Math.max(0, (d - 0.72) * 260)), k = f / (d || 1); hero.pull([(b.pos[0] - p[0]) * k, 0, (b.pos[2] - p[2]) * k]); break;
       }
       case 'rest': b.stand(b.yaw(p)); b.gesture('hips'); if (this.t > O.rest) this.set('chase'); break;
       case 'leave': {
