@@ -1,0 +1,1 @@
+import{n as e}from"./index-Bn4b9cD0.js";var t=()=>e(`comedy`);export{t as createComedy};

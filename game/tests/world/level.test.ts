@@ -1,0 +1,47 @@
+/** Level 1 worked with real things in real physics: every way to light flat 12, every near miss, and the rules around them. */
+import { describe, expect, it } from 'vitest';
+import { ghost } from './ghost';
+
+const won = async (work: (r: Awaited<ReturnType<typeof ghost>>) => void) => {
+  const r = await ghost(); r.flats(); work(r); r.run(1.5);
+  expect(r.circuit.switchState('main'), 'first light trips the main').toBe('tripped');
+  r.main(); r.run(11); const p = r.ctx.state.phase, sup = r.circuit.supply('f12'); return { r, p, sup };
+};
+describe('six ways to light flat 12', () => {
+  it('its own stud and tape', async () => { const x = await won((r) => { r.bring('R', 'wire-n12', 'stud-n12'); expect(r.circuit.flatPowered('f12')).toBe(false); expect(r.held('R')).toBeNull(); r.grab('L', 'tape'); r.move('L', [-1, 1.3, -1.5], 3); r.move('L', [-0.14, 1.27, -2.05]); r.run(2); expect(r.had('tape', (e) => e.state === 'done')).toBe(true); }); expect(x.p).toBe('won'); });
+  it('the earth bar', async () => { const x = await won((r) => r.bring('R', 'wire-n12', 'stud-pe')); expect(x.p).toBe('won'); });
+  it("Valya's stud", async () => { const x = await won((r) => { r.grab('L', 'wire-n11'); r.move('L', [-0.6, 1.2, -1.75]); expect(r.circuit.flatPowered('f11')).toBe(false); r.bring('R', 'wire-n12', 'stud-n11'); }); expect(x.p).toBe('won'); expect(x.r.circuit.flatPowered('f11')).toBe(false); });
+  it('the heating pipe', async () => { const x = await won((r) => r.bring('R', 'wire-n12', 'stud-pipe')); expect(x.p).toBe('won'); expect(x.sup).toBeLessThan(212); });
+  it('a fork wedged beside the burnt stud', async () => { const x = await won((r) => { r.bring('R', 'wire-n12', 'stud-n12'); r.grab('L', 'fork'); r.move('L', [-1.2, 1.4, -1.4], 3); r.move('L', [0, 1.28, -1.9]); r.move('L', [-0.12, 1.28, -2.14]); r.run(1); expect(r.world.panel.wedges.has('fork')).toBe(true); }); expect(x.p).toBe('won'); });
+  it("the lead from Valya's socket, breaker off first", async () => { const x = await won((r) => { r.lever('breaker-f12', false); expect(r.circuit.switchState('f12')).toBe('off'); r.bring('R', 'plug-a', 'socket-f11'); r.bring('L', 'plug-b', 'socket-f12'); }); expect(x.p).toBe('won'); });
+});
+describe('near misses', () => {
+  it('a bare wire on the burnt stud, or a sausage beside it, only glows', async () => {
+    const r = await ghost(); r.flats(); r.bring('R', 'wire-n12', 'stud-n12'); r.run(12); expect(r.ctx.state.phase).toBe('play'); const v = r.circuit.supply('f12'); expect(v).toBeGreaterThan(125); expect(v).toBeLessThan(145);
+    r.grab('L', 'sausage'); r.move('L', [1.2, 1.4, -1.4], 3); r.move('L', [-0.1, 1.28, -2.14]); r.run(1); expect(r.world.panel.wedges.has('sausage')).toBe(true); expect(r.circuit.supply('f12')).toBeGreaterThan(v + 8); expect(r.circuit.flatPowered('f12')).toBe(false);
+  });
+  it('another phase burns the bulb, and Tikhon changes it', async () => { const r = await ghost(); r.flats(); r.bring('R', 'wire-n12', 'stud-l13'); /* L13 is free only by its stud */ r.run(1); r.main(); r.run(8); expect(r.circuit.bulbDead('f12')).toBe(true); expect(r.ctx.state.phase).toBe('play'); r.grab('R', 'wire-n12'); r.move('R', [0, 1.2, -1.8]); r.run(16); expect(r.had('prop:use', (e) => e.id === 'bulb-f12')).toBe(true); expect(r.circuit.bulbDead('f12')).toBe(false); });
+  it('pulling the main neutral makes lamps burn', async () => { const r = await ghost(); r.flats(); r.bring('R', 'wire-n12', 'stud-pe'); r.run(1); r.main(); r.grab('R', 'wire-n0'); r.move('R', [0.6, 1.1, -1.8]); expect(r.circuit.supply('f14')).toBeGreaterThan(280); expect(r.circuit.supply('f11')).toBeLessThan(160); });
+  it('the lead with the breaker still on trips everything', async () => { const r = await ghost(); r.flats(); r.bring('R', 'plug-a', 'socket-f11'); r.bring('L', 'plug-b', 'socket-f12'); expect(r.circuit.switchState('main')).toBe('tripped'); expect(r.circuit.switchState('f11')).toBe('tripped'); });
+  it('a pan across two phases bangs, trips and flies back', async () => { const r = await ghost(); r.flats(); r.grab('L', 'pan'); r.move('L', [-1.2, 1.5, -1.4], 3); r.move('L', [-0.3, 1.5, -1.9]); r.move('L', [-0.2, 1.5, -2.14]); r.run(1.2); expect(r.had('breaker', (e) => e.tripped)).toBe(true); expect(r.held('L')).toBeNull(); expect(r.world.panel.wedges.size).toBe(0); expect(r.had('spark')).toBe(true); });
+  it('himself between live and earth is a shock, not a lamp', async () => { const r = await ghost(); r.flats(); const bare = (p: string) => { const q = r.at(p); return [q[0], q[1], q[2] + 0.05] as [number, number, number]; }; r.drop('L'); r.drop('R'); r.move('L', bare('stud-pe'), 4); r.move('R', bare('stud-l11'), 4); const kit = (r.world.panel as any).k, was = kit.pressing; kit.pressing = () => true; r.run(0.3); kit.pressing = was; expect(r.had('hero:shock', (e) => e.volts > 200)).toBe(true); });
+});
+describe('rules of the cabinet', () => {
+  it('no measure, no cover; and he is told how many', async () => { const r = await ghost(); r.grab('L', 'door-handle'); r.run(0.5); expect(r.held('L')).toBeNull(); expect(r.log.find((l) => l.k === 'section:refused')?.e).toEqual({ section: 'door', owed: 1 }); expect(r.world.interactables.has('cover-flats')).toBe(false); r.drink(1); r.open('door-handle'); r.open('cover-main'); expect(r.log.filter((l) => l.k === 'section:refused').at(-1)?.e).toEqual({ section: 'main', owed: 3 }); expect(r.world.interactables.has('lever-main')).toBe(false); });
+  it('the test lamp tells the story: live, dead neutral, and a loose wire that reads live', async () => { const r = await ghost(); r.flats(); r.grab('R', 'test-lamp'); r.move('R', [-1, 1.4, -1.5], 3); const probe = (id: string) => { const tip = (r.world.interactables.get('test-lamp') as any).tip(), h = r.ctx.hero.hand('R'), t = r.at(id); r.move('R', [t[0] + h[0] - tip[0], t[1] + h[1] - tip[1], t[2] + h[2] - tip[2] + 0.03]); r.run(0.3); return r.world.testLamp; }; expect(probe('stud-l12')).toBeGreaterThan(0.9); expect(probe('stud-n12')).toBeLessThan(0.05); expect(probe('wire-n12')).toBeGreaterThan(0.6); });
+  it('a clamped wire holds against a knock and comes off when pulled', async () => { const r = await ghost(); r.flats(); r.bring('R', 'wire-n12', 'stud-pe'); r.sim.impulse(r.world.body('wire-n12')!, [0.5, 0, 1]); r.run(1); expect(r.circuit.linked('wire-n12')).toBe(true); r.grab('R', 'wire-n12'); r.run(0.5); expect(r.circuit.linked('wire-n12')).toBe(true); r.move('R', [-0.3, 1.1, -1.8]); expect(r.circuit.linked('wire-n12')).toBe(false); r.drop('R'); r.run(4); expect(r.at('wire-n12')[1]).toBeGreaterThan(0.95); });
+  it('Tikhon can switch flat 12 off, and a hand can undo it', async () => { const r = await ghost(); r.flats(); r.ctx.bus.emit('npc:event', { npc: 'tikhon', kind: 'sabotage' }); r.run(0.5); expect(r.circuit.switchState('f12')).toBe('off'); expect(r.world.panel.leverAngle('breaker-f12')).toBeLessThan(-0.4); r.lever('breaker-f12', true); expect(r.circuit.switchState('f12')).toBe('on'); });
+});
+describe('loose things', () => {
+  it('lie still, and are where they were after a restart', async () => {
+    const r = await ghost(); r.run(5); const at = [...r.world.interactables.values()].filter((i) => !i.fixed && r.sim.mass(i.body) > 0).map((i) => [i.id, i.gripPoint()] as const);
+    for (const [id, p] of at) { const y = r.sim.vel(r.world.interactables.get(id)!.body); expect(Math.hypot(...y), id).toBeLessThan(0.1); expect(p[1], id).toBeGreaterThan(id === 'boot' ? 0.08 : 0.25); }
+    r.flats(); r.bring('R', 'wire-n12', 'stud-pe'); r.grab('L', 'pan'); r.move('L', [0, 1, 0], 3); r.g.actions.restart(); r.run(5);
+    expect([...r.world.interactables.keys()].sort()).toEqual(at.map(([id]) => id).concat([...r.world.interactables.values()].filter((i) => i.fixed || r.sim.mass(i.body) === 0).map((i) => i.id)).sort());
+    for (const [id, p] of at) { const q = r.at(id); expect(Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]), id).toBeLessThan(0.05); }
+    expect(r.circuit.linked('wire-n12')).toBe(false); expect(r.circuit.flatPowered('f11')).toBe(true);
+  });
+  it('break when they fall far enough, and what is needed comes back', async () => { const r = await ghost(); r.run(1.2); r.grab('L', 'glass'); r.move('L', [1, 1.5, 0], 2); r.drop('L'); r.run(1.5); expect(r.had('prop:break', (e) => e.id === 'glass')).toBe(true); expect(r.world.interactables.has('glass')).toBe(false); r.run(6); expect(r.at('glass')[1]).toBeGreaterThan(0.9); r.grab('L', 'tape'); r.move('L', [0, 1, 1], 2); r.drop('L'); r.run(11); expect(r.at('tape')[1]).toBeGreaterThan(0.9); });
+  it('glass refills at the bottle; bucket spills', async () => { const r = await ghost(); const g = r.world.interactables.get('glass') as any; expect(g.drink).toBe('vodka'); g.onDrink('hero'); expect(g.drink).toBeNull(); r.grab('L', 'glass'); const b = r.at('bottle'); r.move('L', [b[0] - 0.12, b[1] + 0.1, b[2]]); r.run(0.6); expect(g.drink).toBe('vodka'); r.sim.setPose(r.world.body('bucket')!, [0, 0.3, 0], [Math.SQRT1_2, 0, 0, Math.SQRT1_2]); r.run(1); expect(r.world.puddle).not.toBeNull(); });
+  it('doors open inward, and a chair in the way stops one', async () => { const r = await ghost(); r.world.setDoor('f11', 1); r.run(1); expect(r.world.doorOpen('f11')).toBe(1); r.sim.setPose(r.world.body('chair')!, [-2.3, 0.23, -2.36]); r.run(0.2); r.world.setDoor('f11', 0); r.run(2); expect(r.world.doorOpen('f11')).toBeGreaterThan(0.1); r.grab('L', 'knob-f12'); r.world.setDoor('f12', 1); r.run(1); expect(r.world.doorOpen('f12')).toBe(0); r.drop('L'); r.run(1); expect(r.world.doorOpen('f12')).toBe(1); });
+});

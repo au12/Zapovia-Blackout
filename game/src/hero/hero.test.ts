@@ -1,0 +1,167 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Side, Stage, Vec3 } from '../contract';
+import * as Cam from '../camera';
+import { InputState } from '../input';
+import { heroRig, rhythm, type Rig } from './rig';
+import { HandSpring } from './hands';
+import { TUNE } from './tuning';
+
+let rig: Rig | null = null;
+const make = async (...a: Parameters<typeof heroRig>) => (rig = await heroRig(...a));
+afterEach(() => { rig?.sim.dispose(); rig = null; });
+const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const STAGES: Stage[] = [0, 1, 2, 3];
+/** walk north for `sec`; how far, and falls */
+async function walk(stage: Stage, sec: number, hold: number, gap: number, pattern = 'LR') {
+  const r = await make(stage, { wall: false }); r.step(30);
+  const z = r.hero.pelvis()[2];
+  rhythm(r, sec, hold, gap, pattern, () => r.look([0.6, 1, r.hero.pelvis()[2] - 3]));
+  return { far: z - r.hero.pelvis()[2], falls: r.count('hero:fall'), r };
+}
+
+describe('walking', () => {
+  it('good rhythm walks 3 m sober without a fall', async () => { const w = await walk(0, 7, 0.5, 0.35); expect(w.far).toBeGreaterThan(3); expect(w.falls).toBe(0); });
+  it('stepping on the beat walks 3 m at stage 3', async () => { const w = await walk(3, 9, 0.7, 0.9); expect(w.far).toBeGreaterThan(2.9); expect(w.falls).toBe(0); });
+  it('drunk, waiting for the footfall works and rushing it does not', async () => {
+    const calm = await walk(2, 15, 0.5, 0.35); expect(calm.falls).toBe(0); calm.r.sim.dispose(); rig = null;
+    const rush = await walk(2, 15, 0.45, 0.05); expect(rush.falls).toBeGreaterThan(0);
+  });
+  it('at stage 3 the same good rhythm off the beat brings him down', async () => { const w = await walk(3, 15, 0.5, 0.35); expect(w.falls).toBeGreaterThan(0); });
+  it('bad rhythm falls', async () => { const w = await walk(0, 10, 0.5, 0.2, 'B'); expect(w.falls).toBeGreaterThan(0); });
+  it.each([0, 3] as Stage[])('mashing does not walk well at stage %i', async (s) => { const w = await walk(s, 10, 0.08, 0.05); expect(w.falls).toBeGreaterThan(1); expect(w.far).toBeLessThan(2.5); });
+  it('standing still never topples, at any stage', async () => {
+    for (const s of STAGES) { const r = await make(s); r.step(1200); expect(r.count('hero:fall')).toBe(0); r.sim.dispose(); rig = null; }
+  });
+  it('turns around in a few steps, and only a little without them', async () => {
+    const r = await make(0, { wall: false });
+    r.input.aim = [0, -1]; r.step(120);
+    expect(Math.abs(Math.abs(r.hero.heading) - Math.PI)).toBeLessThan(0.75);
+    rhythm(r, 4, 0.45, 0.3, 'LR', () => { r.input.aim = [0, -1]; });
+    expect(Math.abs(r.hero.heading)).toBeLessThan(0.5);
+  });
+});
+
+describe('getting up', () => {
+  it.each(STAGES)('is up within 2 s of the first key at stage %i', async (s) => {
+    const r = await make(s, { wall: false }); r.step(60); r.hero.body.knockDown(); r.step(120);
+    expect(r.hero.fallen).toBe(true);
+    const t = r.sim.time;
+    r.keys('L'); r.step(8); r.keys(null); r.step(6); r.keys('R'); r.step(8); r.keys(null); r.step(150);
+    const up = r.log.find((l) => l.k === 'hero:up');
+    expect(up!.t - t).toBeLessThan(2.05);
+  });
+  it('three wrong tries call Valya, and he still gets up', async () => {
+    const r = await make(0, { wall: false }); r.step(60); r.hero.body.knockDown(); r.step(60);
+    for (let i = 0; i < 6; i++) { r.keys('L'); r.step(8); r.keys(null); r.step(8); }
+    r.step(120);
+    expect(r.log.some((l) => l.k === 'npc:event' && l.e.kind === 'rescue')).toBe(true);
+    expect(r.hero.fallen).toBe(false);
+  });
+});
+
+describe('hands', () => {
+  async function atPanel(stage: Stage, side: Side, camera: 'third' | 'bodycam') {
+    const r = await make(stage, { camera }), at: Vec3 = [side === 'L' ? -0.2 : 0.2, 1.4, -2.16];
+    r.hero.body.reset([0, 0, -1.65], Math.PI); Cam.resetLens(r.ctx);
+    r.thing('handle', at, { fixedAt: true });
+    r.step(60, () => r.look(at));
+    const key = side === 'L' ? 'handL' : 'handR';
+    r.input[key] = true; r.step(30, () => r.look(at));
+    for (let i = 0; i < 90 && !r.hero.target(side)?.ready; i++) r.step(1, () => r.look(at)); // let go when it lights up, as a player would
+    const ready = r.hero.target(side)?.ready; r.input[key] = false; r.step(45);
+    return { r, ready, key } as const;
+  }
+  for (const camera of ['third', 'bodycam'] as const) it.each(STAGES)(`reaches and grips at 1.4 m in ${camera}, stage %i`, async (s) => {
+    for (const side of ['L', 'R'] as Side[]) {
+      const { r, ready } = await atPanel(s, side, camera);
+      expect(ready).toBe(true); expect(r.hero.held(side)).toBe('handle');
+      r.sim.dispose(); rig = null;
+    }
+  });
+  it.each(STAGES)('walks up to the panel and grips by himself, stage %i', async (s) => {
+    const r = await make(s), at: Vec3 = [0.3, 1.4, -2.2]; r.thing('handle', at, { fixedAt: true }); r.hero.body.reset([0.6, 0, 0.2], Math.PI); r.step(30);
+    for (let i = 0; i < 24 && !r.hero.held('R'); i++) {
+      const beat = Math.sin((2 * Math.PI * r.sim.time) / 3.2), leg: Side = s === 3 ? (beat > 0 ? 'L' : 'R') : i % 2 ? 'R' : 'L';
+      if (r.hero.pelvis()[2] > -1.5) { r.step(28, () => { r.look([0.2, 1.4, -2.2]); r.keys(leg); }); r.keys(null); r.step(s === 3 ? 40 : 24); }
+      else { r.input.handR = true; r.step(80, () => r.look(at)); r.input.handR = false; r.step(45); }
+    }
+    expect(r.hero.held('R')).toBe('handle');
+  });
+  it('a fall never opens a grip, a tap does', async () => {
+    const { r, key } = await atPanel(3, 'R', 'third');
+    r.hero.body.knockDown(); r.step(180); expect(r.hero.held('R')).toBe('handle');
+    r.keys('L'); r.step(8); r.keys(null); r.step(6); r.keys('R'); r.step(8); r.keys(null); r.step(200);
+    expect(r.hero.fallen).toBe(false); expect(r.hero.held('R')).toBe('handle');
+    r.input[key] = true; r.step(5); r.input[key] = false; r.step(3);
+    expect(r.hero.held('R')).toBeNull(); expect(r.count('hero:release')).toBe(1);
+  });
+  it('a shocked hand cannot let go', async () => {
+    const { r, key } = await atPanel(0, 'R', 'third');
+    r.hero.shock(1); r.input[key] = true; r.step(5); r.input[key] = false; r.step(3);
+    expect(r.hero.held('R')).toBe('handle');
+  });
+  it.each(['third', 'bodycam'] as const)('drinks one measure per lift in %s', async (camera) => {
+    const r = await make(1, { camera }), at: Vec3 = [0.8, 1.1, 0.72], g = r.thing('glass', at, { drink: 'vodka', mass: 0.25 });
+    const pin = () => { if (!r.hero.held('R')) r.sim.setPose(g.body, at); };
+    r.input.handR = true; r.step(50, () => { pin(); r.look(at); }); r.input.handR = false; r.step(45, pin);
+    expect(r.hero.held('R')).toBe('glass');
+    const lift = () => { if (camera === 'third') r.look(r.hero.head()); else r.input.aim = [0, 0.95]; };
+    r.input.handR = true; r.step(240, lift); expect(r.count('hero:drink')).toBe(1);
+    r.input.handR = false; r.step(60); r.input.handR = true; r.step(200, lift); expect(r.count('hero:drink')).toBe(2);
+  });
+  it('drink makes the hand overshoot, holding still always settles it', () => {
+    const over = (s: Stage) => { const h = new HandSpring(); let m = 0; h.step([0, 0, 0], [0, 0, 0], s, false, 1 / 60); for (let i = 0; i < 90; i++) m = Math.max(m, h.step([1, 0, 0], [0, 0, 0], s, false, 1 / 60)[0]); return m; };
+    expect(over(0)).toBeLessThan(1.02); for (const s of [1, 2, 3] as Stage[]) expect(over(s)).toBeGreaterThan(1.12);
+    const h = new HandSpring(); h.reset([0, 0, 0]); for (let i = 0; i < 20; i++) h.step([1, 0, 0], [0, 0, 0], 3, false, 1 / 60);
+    for (let i = 0; i < 40; i++) h.step([1, 0, 0], [0, 0, 0], 3, true, 1 / 60);
+    expect(Math.abs(h.pos![0] - 1)).toBeLessThan(0.01);
+  });
+  it('from stage 2 the idle arm copies', async () => {
+    const rise = async (s: Stage) => { const r = await make(s); r.step(40); const y = r.hero.hand('L')[1]; r.input.handR = true; r.step(70, () => r.look([0.3, 1.6, -2.3])); const d = r.hero.hand('L')[1] - y; r.sim.dispose(); rig = null; return d; };
+    expect(await rise(1)).toBeLessThan(0.1); expect(await rise(2)).toBeGreaterThan(0.2);
+  });
+});
+
+describe('abuse', () => {
+  it('sober it makes him flinch, drunk he bows', async () => {
+    const drop = async (s: Stage) => {
+      const { r } = { r: await make(s) }; r.input.handR = true; r.step(80, () => r.look([0.4, 1.3, 0.6]));
+      const h = r.hero.hand('R'), y = r.hero.head()[1]; let hand = 0, head = 0;
+      r.bus.emit('npc:bark', { npc: 'olga', trigger: 'x', anger: 3, pos: [0, 0, 0] }); r.bus.emit('subtitle', { who: 'olga', heard: 'Hands of a surgeon!', truth: 'Hands off!', sec: 2 });
+      r.step(90, () => { hand = Math.max(hand, dist(r.hero.hand('R'), h)); head = Math.max(head, y - r.hero.head()[1]); });
+      const n = r.count('hero:bow'); r.sim.dispose(); rig = null; return { hand, head, n };
+    };
+    const a = await drop(0), b = await drop(1);
+    expect(a.n).toBe(0); expect(a.hand).toBeGreaterThan(0.05); expect(b.n).toBe(1); expect(b.head).toBeGreaterThan(0.12);
+  });
+});
+
+describe('camera', () => {
+  it('project is the inverse of aimRay in both views', async () => {
+    const r = await make(0); r.step(30);
+    for (const m of ['third', 'bodycam'] as const) for (const a of [[0, 0], [0.6, -0.4], [-0.8, 0.7]] as [number, number][]) {
+      const { origin: o, dir: d } = Cam.aimRay(r.ctx, a, m), q = Cam.project(r.ctx, [o[0] + d[0] * 2, o[1] + d[1] * 2, o[2] + d[2] * 2], m)!;
+      expect(q[0]).toBeCloseTo(a[0], 4); expect(q[1]).toBeCloseTo(a[1], 4);
+    }
+  });
+  it('third person shows his whole body everywhere he can stand', async () => {
+    const r = await make(0);
+    for (const at of [[0.6, 1.2], [-3, 0.6], [3, -1], [-2.3, -1.8], [0, -1.7], [0.4, -1.7]] as const) {
+      r.hero.body.reset([at[0], 0, at[1]], Math.PI); Cam.resetLens(r.ctx); r.step(90);
+      for (const p of [r.hero.head(), r.hero.body.foot('L'), r.hero.body.foot('R'), r.hero.hand('L'), r.hero.hand('R')]) { const q = Cam.project(r.ctx, p)!; expect(Math.abs(q[0]), String(at)).toBeLessThan(0.97); expect(Math.abs(q[1]), String(at)).toBeLessThan(0.97); }
+    }
+  });
+  it('bodycam shows his boots when he looks down, and cuts to the phone while he falls', async () => {
+    const r = await make(0, { camera: 'bodycam', wall: false }); r.input.aim = [0, -0.9]; r.step(80);
+    for (const s of ['L', 'R'] as Side[]) expect(Math.abs(Cam.project(r.ctx, r.hero.body.foot(s))![1])).toBeLessThan(0.9);
+    r.hero.body.knockDown(); r.step(10); expect(r.ctx.state.cut).toBe('phone'); expect(Cam.activeMode(r.ctx)).toBe('third');
+  });
+});
+
+describe('input', () => {
+  it('keeps a tap shorter than a step for one step, and drops everything on clear', () => {
+    const s = new InputState(); s.press('legL'); s.release('legL'); s.step(); expect(s.out.legL).toBe(true); s.step(); expect(s.out.legL).toBe(false);
+    s.press('handR'); s.edge('restart'); s.step(); expect(s.out.handR && s.out.restart).toBe(true); s.step(); expect(s.out.restart).toBe(false); s.clear(); s.step(); expect(s.out.handR).toBe(false);
+  });
+  it('tuning has a value for every stage', () => { for (const v of Object.values(TUNE.stage)) expect(v).toHaveLength(4); });
+});
