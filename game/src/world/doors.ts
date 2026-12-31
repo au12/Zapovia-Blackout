@@ -7,6 +7,7 @@ import { shapeMesh } from './mesh';
 const SPEED = 1.6, SWING = 1.7;
 interface Leaf { f: FlatId; body: BodyId; want: number; open: number }
 export class Doors {
+  untape: (f: FlatId) => boolean = () => false;
   readonly leaves = new Map<FlatId, Leaf>();
   constructor(private readonly k: Kit) {
     const { sim, c } = k;
@@ -20,7 +21,7 @@ export class Doors {
       } else { const b = sim.addStatic({ shape: { box: half }, pos: at(0, 0.01, d.height / 2), rot, tag: 'door' }); k.bind(b, () => shapeMesh(`door-${f}`, { box: half }, 0x4a3324)); }
       const p = at(d.width / 2 + 0.14, 0.015, 1.3), id = `bell-${f}`, b = sim.addStatic({ shape: { box: [0.03, 0.04, 0.015] }, pos: p, rot, tag: 'bell' });
       k.bind(b, () => shapeMesh(id, { box: [0.03, 0.04, 0.015] }, 0xe8e2cf));
-      k.add({ id, label: `Doorbell, flat ${f.slice(1)}`, body: b, fixed: true, owner: f, verbs: ['grab', 'use'], catchRadius: 0.12, gripPoint: () => [...p], onGrab: (by) => k.next(() => { k.letGo(id); if (c.circuit.flatPowered(f)) c.bus.emit('prop:use', { id, by }); }) });
+      k.add({ id, label: `Doorbell, flat ${f.slice(1)}`, body: b, fixed: true, owner: f, verbs: ['grab', 'use'], catchRadius: 0.12, gripPoint: () => [...p], onGrab: (by) => k.next(() => { k.letGo(id); if (!k.once(id)) return; if (this.untape(f)) return; const e = { id: c.circuit.flatPowered(f) ? id : 'bell-dead', by, flat: f }; c.bus.emit('prop:use', e); }) });
     }
   }
   /** hinge on the left side as seen from the landing, swinging into the flat */

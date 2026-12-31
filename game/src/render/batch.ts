@@ -4,7 +4,7 @@
  * Shadows come from one plain copy on layer SHADOW, with small parts left out.
  */
 import * as THREE from 'three';
-import { material, surface } from './materials';
+import { material, noiseTex, surface } from './materials';
 
 /** layer seen by the lamps' shadow cameras only */
 export const SHADOW = 1;
@@ -29,11 +29,19 @@ export class Batch {
   }
   private look(bucket: string, mat: string): THREE.Material {
     const m = (material(mat) as THREE.MeshStandardMaterial).clone(); m.color.set(0xffffff); m.vertexColors = true; m.name = `batch:${bucket}`; this.made.push(m);
-    m.onBeforeCompile = (s) => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 rm; varying vec2 vRm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRm = rm;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRm;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRm.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRm.y;');
+    m.onBeforeCompile = (s) => { // grease, dust and tiny dents, in each thing's own space so that they stay on it when it moves
+      s.uniforms.tNoise = { value: noiseTex() };
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 rm; varying vec2 vRm; varying vec3 vOwn, vOwnN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRm = rm; vOwn = position; vOwnN = normal;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec2 vRm; varying vec3 vOwn, vOwnN; uniform sampler2D tNoise; vec4 zW;
+vec2 zTex(vec2 a, vec2 b, vec2 c){ return texture2D(tNoise, a).rg*zW.x+texture2D(tNoise, b).rg*zW.y+texture2D(tNoise, c).rg*zW.z; }`)
+        .replace('#include <roughnessmap_fragment>', `vec3 zw = pow(abs(vOwnN), vec3(4.)); zW = vec4(zw/max(zw.x+zw.y+zw.z, 1e-4), 0.); vec2 zf = zTex(vOwn.zy*2.3, vOwn.xz*2.3, vOwn.xy*2.3), zg = zTex(vOwn.zy*9.+.3, vOwn.xz*9.+.3, vOwn.xy*9.+.3);
+float zd = smoothstep(.46, .78, zf.x*.65+zg.x*.35); diffuseColor.rgb *= mix(vec3(1.), vec3(.50,.44,.36), zd*${bucket === 'glass' ? '.15' : '.62'})*(.93+.14*zg.x); float roughnessFactor = clamp(vRm.x + zd*.26 + (zg.x-.5)*.18, .05, 1.);`)
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRm.y*(1.-zd*.45);')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float near = smoothstep(2.2, .6, length(vViewPosition)); if (near > 0.) { vec2 h = zg*near; vec3 dx = dFdx(vViewPosition), dy = dFdy(vViewPosition), r1 = cross(dy, normal), r2 = cross(normal, dx); float k = dot(dx, r1); vec3 g = sign(k)*(dFdx(h.x)*r1+dFdy(h.x)*r2)*.0011; normal = normalize(abs(k)*normal + g); } }`);
     };
-    m.customProgramCacheKey = () => 'batch'; return m;
+    m.customProgramCacheKey = () => `batch${+(bucket === 'glass')}`; return m;
   }
   /** move the bones; a slot that is off shrinks to nothing */
   update(): void { for (const s of this.slots) { const w = s.bone.matrixWorld; if (!s.on) { w.compose(s.position, s.quaternion, NONE); continue; } w.compose(s.position, s.quaternion, ONE); if (s.parent) w.premultiply(s.parent.bone.matrixWorld); } }

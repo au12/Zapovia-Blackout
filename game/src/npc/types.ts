@@ -10,11 +10,22 @@ export interface NpcViewX extends NpcView {
   anger: number;
   /** standing under animation, knocked about, or on the floor */
   body: 'walking' | 'physical' | 'down' | 'rising';
+  /** world point the eyes are on; neck and head already follow it */
+  gaze: Vec3 | null;
+  /** faces: each 0..1, already smoothed */
+  emotion: Emotion;
+  /** 1 while this one's line is being spoken, eased */
+  talk: number;
+  posture: 'stand' | 'lean' | 'squat';
+  /** hands closed on a waistband, an arm, a person */
+  grip: 'L' | 'R' | 'both' | null;
 }
+export interface Emotion { anger: number; fear: number; surprise: number; joy: number; sad: number }
 export type Neighbor = Exclude<NpcId, 'officer'>;
-export type Gesture = 'none' | 'hips' | 'wag' | 'point' | 'phone' | 'film' | 'candle' | 'reach' | 'shove' | 'carry' | 'afraid' | 'fold' | 'write' | 'fiddle' | 'throw';
+export type Gesture = 'none' | 'hips' | 'wag' | 'point' | 'phone' | 'film' | 'candle' | 'reach' | 'shove' | 'carry' | 'afraid' | 'fold' | 'write' | 'fiddle' | 'throw'
+  | 'gasp' | 'facepalm' | 'whisper' | 'shrug' | 'dance' | 'squat' | 'dismiss' | 'swat' | 'offer' | 'lean' | 'plead' | 'clap' | 'talk' | 'behind' | 'sip';
 
-export type FactKind = 'bump' | 'shove' | 'hit' | 'theft' | 'blackout' | 'relight' | 'spark' | 'broke' | 'noise' | 'drink' | 'fell' | 'shock' | 'return' | 'down' | 'sabotage' | 'help';
+export type FactKind = 'bump' | 'shove' | 'hit' | 'theft' | 'blackout' | 'relight' | 'spark' | 'broke' | 'noise' | 'drink' | 'fell' | 'shock' | 'return' | 'down' | 'sabotage' | 'help' | 'toy';
 /** Something that happened, before anybody has perceived it. */
 export interface Incident { kind: FactKind; actor: ActorId | null; victim?: NpcId; pos: Vec3; /** how far it carries, m */ loud: number; flat?: FlatId; item?: string; /** may be seen at all; a blackout is felt, not seen */ visible?: boolean }
 /** What one head believes. The culprit may be wrong. */

@@ -14,13 +14,17 @@ export const LENS = {
   third: {
     fov: 45 /* vertical, degrees */, back: 3.1, up: 2.0, lookUp: 0.95, pan: 0.35,
     /** at the panel: beside him, looking past his shoulder at the terminals */
-    panelBack: 1.3, panelSide: 1.8, panelUp: 1.95, panelNear: 1.0, panelFar: 1.7,
+    panelBack: 1.3, panelSide: 1.95, panelUp: 2.1, panelNear: 1.0, panelFar: 1.7,
   },
   bodycam: {
-    halfDiagonal: 80 * D, forward: 0.17, up: 0.08, roll: 0.3, rollMax: 12 * D, follow: 9,
+    halfDiagonal: 80 * D, /** in front of the breastbone, along the chest itself, so no pose puts it inside him */ forward: 0.25, clear: 0.21, up: 0.07, roll: 0.3, rollMax: 12 * D, follow: 9,
     pitch: -32 * D, walkPitch: -42 * D, panelPitch: -9 * D, lookUp: 24 * D, lookDown: 44 * D, yawLimit: 60 * D,
   },
   turnRate: 2.0, deadZone: 0.35, walkDead: 0.08,
+  /** the picture behind the title: low, from the front */
+  title: { pos: [0.3, 0.98, 3.55] as Vec3, at: [0.42, 1.2, 0] as Vec3, fov: 32 },
+  /** how far the room camera steps aside when he stands between it and what he is after, m */
+  aside: 2.1,
   /** seconds of third person after a drink, in bodycam mode */
   shotCut: 2, settleCut: 0.8,
 };
@@ -29,7 +33,7 @@ export interface CameraPose { pos: Vec3; right: Vec3; up: Vec3; forward: Vec3; f
 interface Rig {
   yaw: number; pitch: number; roll: number; aspect: number;
   focus: Vec3; near: number; side: number; pan: number; panY: number;
-  chest: Vec3; bob: number; walk: number; cut: number; aim: Vec3; look: number; wired: boolean;
+  chest: Vec3; lens: Vec3; aside: number; intro: number; bob: number; walk: number; cut: number; aim: Vec3; look: number; wired: boolean;
 }
 const rigs = new WeakMap<object, Rig>();
 const START_YAW = Math.PI;
@@ -46,14 +50,14 @@ const ok = (v: number[]) => v.every(Number.isFinite);
 
 function rig(c: Ctx): Rig {
   let r = rigs.get(c.state);
-  if (!r) rigs.set(c.state, (r = { yaw: START_YAW, pitch: LENS.bodycam.pitch, roll: 0, aspect: ASPECT, focus: [0, 1, 0], near: 0, side: 1, pan: 0, panY: 0, chest: [0, 1.3, 0], bob: 0, walk: 0, cut: 0, aim: [0, 1.4, -2], look: START_YAW, wired: false }));
+  if (!r) rigs.set(c.state, (r = { yaw: START_YAW, pitch: LENS.bodycam.pitch, roll: 0, aspect: ASPECT, focus: [0, 1, 0], near: 0, side: 1, pan: 0, panY: 0, chest: [0, 1.3, 0], lens: [0, 1.4, 0.2], aside: 0, intro: 0, bob: 0, walk: 0, cut: 0, aim: [0, 1.4, -2], look: START_YAW, wired: false }));
   return r;
 }
 export function resetLens(c: Ctx): void {
   const r = rig(c), p = c.hero.pelvis(), ch = c.hero.chest().pos;
   r.yaw = r.look = Number.isFinite(c.hero.heading) ? c.hero.heading : START_YAW;
   r.pitch = LENS.bodycam.pitch; r.roll = r.pan = r.panY = r.walk = r.cut = 0; r.side = p[0] > 0.05 ? -1 : 1;
-  r.focus = [p[0], LENS.third.lookUp, p[2]]; r.near = nearPanel(p); r.chest = [...ch];
+  r.focus = [p[0], LENS.third.lookUp, p[2]]; r.near = nearPanel(p); r.chest = [...ch]; r.aside = 0; r.lens = lensAt(c);
   c.state.cut = 'none';
   r.aim = trace(c);
 }
@@ -72,8 +76,10 @@ function nearPanel(p: Vec3): number {
   const L = LENS.third, dx = Math.max(0, Math.abs(p[0] - PANEL.pos[0]) - PANEL.width / 2), dz = p[2] - PANEL.pos[2];
   return ease((L.panelFar - Math.hypot(dx, dz)) / (L.panelFar - L.panelNear));
 }
+/** The cursor looks past him and past what he carries, or his full hand would chase itself. */
+function ignored(c: Ctx): string[] { const out = ['hero']; for (const s of ['L', 'R'] as const) { const h = c.hero.held?.(s); if (h) out.push(/^(wire|plug|lamp-clip)/.test(h) ? 'wire' : h); } return out; }
 /** Cursor ray into the room. It starts inside the cut-away walls, so they are never hit from behind. */
-export function trace(c: Ctx, aim: [number, number] = c.input.aim, ignore: string[] = ['hero']): Vec3 {
+export function trace(c: Ctx, aim: [number, number] = c.input.aim, ignore: string[] = ignored(c)): Vec3 {
   const { origin: o, dir: d } = aimRay(c, aim);
   let t0 = 0;
   const lim: [number, number, number][] = [[0, ROOM.minX, ROOM.maxX], [1, 0, ROOM.height], [2, ROOM.minZ, ROOM.maxZ]];
@@ -92,9 +98,18 @@ function wire(c: Ctx, r: Rig): void {
   c.bus.on('hero:step', () => { r.walk = 1.6; });
 }
 
+/** The bodycam's place: ahead of the breastbone along the chest, never inside him, never in a wall. */
+function lensAt(c: Ctx): Vec3 {
+  const B = LENS.bodycam, { pos: p, rot: q } = c.hero.chest();
+  const f: Vec3 = [2 * (q[0] * q[2] + q[3] * q[1]), 2 * (q[1] * q[2] - q[3] * q[0]), 1 - 2 * (q[0] * q[0] + q[1] * q[1])], u: Vec3 = [2 * (q[0] * q[1] - q[3] * q[2]), 1 - 2 * (q[0] * q[0] + q[2] * q[2]), 2 * (q[1] * q[2] + q[3] * q[0])];
+  let d = B.forward; const hit = c.sim.raycast(p, f, d + 0.08, ['hero']); if (hit && c.sim.vel(hit.body).every((v) => Math.abs(v) < 0.01)) d = Math.max(0.1, hit.dist - 0.08);
+  return [p[0] + f[0] * d + u[0] * B.up, Math.max(0.12, p[1] + f[1] * d + u[1] * B.up), p[2] + f[2] * d + u[2] * B.up];
+}
+
 /** Core calls this once per fixed step, before the hero moves. */
 export function stepLens(c: Ctx, dt: number): void {
-  const r = rig(c), L = LENS.third, B = LENS.bodycam, calm = c.settings.motion === 'reduced';
+  const r = rig(c), L = LENS.third, B = LENS.bodycam, calm = c.settings.motion === 'reduced', shake = (c.settings as { shake?: number }).shake ?? 1;
+  r.intro += ((c.state.phase === 'title' ? 1 : 0) - r.intro) * (c.state.phase === 'title' ? 1 : 1 - Math.exp(-dt * 3));
   if (!r.wired) wire(c, r);
   const p = c.hero.pelvis(), ch = c.hero.chest(), [ax, ay] = c.input.aim;
   const k = (rate: number) => 1 - Math.exp(-dt * rate);
@@ -125,11 +140,17 @@ export function stepLens(c: Ctx, dt: number): void {
     const base = mix(r.walk > 0 && !calm ? B.walkPitch : B.pitch, B.panelPitch, r.near);
     r.pitch += (base + ay * (ay > 0 ? B.lookUp : B.lookDown) - r.pitch) * k(calm ? 4 : 6);
     const f = k(calm ? 4 : B.follow);
-    for (let i = 0; i < 3; i++) r.chest[i]! += (ch.pos[i]! - r.chest[i]!) * (i === 1 ? f : k(14));
+    const at = lensAt(c), q0 = ch.rot, F: Vec3 = [2 * (q0[0] * q0[2] + q0[3] * q0[1]), 2 * (q0[1] * q0[2] - q0[3] * q0[0]), 1 - 2 * (q0[0] * q0[0] + q0[1] * q0[1])];
+    for (let i = 0; i < 3; i++) r.lens[i]! += (at[i]! - r.lens[i]!) * (i === 1 ? f : k(20));
+    const gap = Math.min(B.clear, dot(sub(at, ch.pos), F)) - dot(sub(r.lens, ch.pos), F); // smoothing must not let him catch up with his own camera
+    if (gap > 0) for (let i = 0; i < 3; i++) r.lens[i]! += F[i]! * gap;
+    // step aside when he covers what he is after
+    const ox = r.aim[0] - p[0], oz = r.aim[2] - p[2], hides = r.near < 0.5 && oz < -0.12 && oz > -1.5 && Math.abs(ox) < 0.45;
+    r.aside += ((hides ? -Math.sign(p[0] || 1) * LENS.aside * clamp(1.6 - Math.abs(ox) * 1.6, 0, 1) : 0) - r.aside) * k(2.2);
     const q = ch.rot, h = r.yaw; // chest up vector against the view's right gives his roll
     const ux = 2 * (q[0] * q[1] - q[3] * q[2]), uz = 2 * (q[1] * q[2] + q[3] * q[0]);
     const lean = ux * -Math.cos(h) + uz * Math.sin(h);
-    r.roll += ((calm ? 0 : clamp(lean * B.roll * (Math.PI / 2), -B.rollMax, B.rollMax)) - r.roll) * k(5);
+    r.roll += ((calm ? 0 : shake * clamp(lean * B.roll * (Math.PI / 2), -B.rollMax, B.rollMax)) - r.roll) * k(5);
   }
   r.aim = trace(c);
   if (c.state.camera === 'bodycam') r.look = r.yaw; // also during a cut, when it follows his chest: nothing turns him
@@ -141,21 +162,22 @@ export function stepLens(c: Ctx, dt: number): void {
 
 export function cameraPose(c: Ctx, mode: CameraMode = activeMode(c)): CameraPose {
   const r = rig(c), L = LENS.third;
-  let pos: Vec3, forward: Vec3, roll = 0;
+  let pos: Vec3, forward: Vec3, roll = 0, fov = L.fov;
   if (mode === 'third') {
     const n = r.near, f = r.focus, room = ROOM;
     pos = [
-      mix(clamp(f[0] * 0.92, room.minX + 0.6, room.maxX - 0.6), f[0] + r.side * L.panelSide, n),
-      mix(L.up, L.panelUp, n),
+      mix(clamp(f[0] * 0.92 + r.aside, room.minX + 0.6, room.maxX - 0.6), f[0] + r.side * L.panelSide, n),
+      mix(L.up + Math.abs(r.aside) * 0.2, L.panelUp, n),
       f[2] + mix(L.back, L.panelBack, n)];
     const at: Vec3 = [
       mix(f[0], (f[0] + PANEL.pos[0]) / 2, n) + r.pan * mix(1, 0.4, n),
       mix(f[1], f[1] + 0.2, n) + r.panY,
       mix(f[2] - 0.5, (f[2] + PANEL.pos[2]) / 2, n)];
+    if (r.intro > 0.001) { const T = LENS.title, t = ease(r.intro); for (let i = 0; i < 3; i++) { pos[i] = mix(pos[i]!, T.pos[i]!, t); at[i] = mix(at[i]!, T.at[i]!, t); } fov = mix(fov, T.fov, t); }
     forward = norm(sub(at, pos));
   } else {
     const B = LENS.bodycam, s = Math.sin(r.yaw), k = Math.cos(r.yaw), cp = Math.cos(r.pitch);
-    pos = [r.chest[0] + s * B.forward, r.chest[1] + B.up, r.chest[2] + k * B.forward];
+    pos = [...r.lens];
     forward = [s * cp, Math.sin(r.pitch), k * cp];
     roll = r.roll;
   }
@@ -165,7 +187,7 @@ export function cameraPose(c: Ctx, mode: CameraMode = activeMode(c)): CameraPose
     const a: Vec3 = [right[0] * cr + up[0] * sr, right[1] * cr + up[1] * sr, right[2] * cr + up[2] * sr];
     up = cross(a, forward); right = a;
   }
-  return { pos, right, up, forward, fov: L.fov, fisheye: mode === 'bodycam' ? 1 : 0 };
+  return { pos, right, up, forward, fov, fisheye: mode === 'bodycam' ? 1 : 0 };
 }
 
 /** World ray through a cursor position (NDC, -1..1, y up). */
@@ -173,7 +195,7 @@ export function aimRay(c: Ctx, aim: [number, number] = c.input.aim, mode: Camera
   const cam = cameraPose(c, mode), asp = rig(c).aspect;
   let x: number, y: number, z: number;
   if (mode === 'third') {
-    const t = Math.tan((LENS.third.fov * D) / 2);
+    const t = Math.tan((cam.fov * D) / 2);
     x = aim[0] * t * asp; y = aim[1] * t; z = 1;
   } else { // equidistant fisheye: angle grows linearly with distance from the center; the corner is halfDiagonal
     const d = Math.hypot(asp, 1), px = (aim[0] * asp) / d, py = aim[1] / d, r = Math.hypot(px, py);
@@ -190,7 +212,7 @@ export function project(c: Ctx, p: Vec3, mode: CameraMode = activeMode(c)): [num
   const x = dot(v, cam.right), y = dot(v, cam.up), z = dot(v, cam.forward);
   if (mode === 'third') {
     if (z < 0.01) return null;
-    const t = Math.tan((LENS.third.fov * D) / 2);
+    const t = Math.tan((cam.fov * D) / 2);
     return [x / z / t / asp, y / z / t];
   }
   const h = Math.hypot(x, y), th = Math.atan2(h, z);

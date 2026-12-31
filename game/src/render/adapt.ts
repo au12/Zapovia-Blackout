@@ -1,23 +1,23 @@
 /**
  * Picks the picture size while playing. Pure: feed it frame times, it answers with a rung of the ladder.
- * It starts low, drops within two seconds, climbs slowly, and tries a rung that failed only once more.
+ * It drops within two seconds, climbs slowly, and tries a rung that failed only once more.
  */
+import { strength } from './quality';
+
 export interface Rung { /** share of CSS pixels, before the screen's own density caps it */ scale: number; tier: 'low' | 'medium' | 'high' }
 export const LADDER: readonly Rung[] = [
-  { scale: 0.5, tier: 'low' }, { scale: 0.62, tier: 'low' }, { scale: 0.78, tier: 'medium' }, { scale: 0.9, tier: 'medium' }, { scale: 1, tier: 'medium' }, { scale: 1.25, tier: 'high' }, { scale: 1.5, tier: 'high' },
+  { scale: 0.62, tier: 'low' }, { scale: 0.8, tier: 'low' }, { scale: 0.9, tier: 'medium' }, { scale: 1, tier: 'medium' }, { scale: 1.2, tier: 'medium' }, { scale: 1.25, tier: 'high' }, { scale: 1.5, tier: 'high' }, { scale: 1.75, tier: 'high' }, { scale: 2, tier: 'high' },
 ];
-/** first guess from the graphics card's name */
-export function firstRung(gpu: string): number {
-  if (/swiftshader|llvmpipe|softpipe|basic render|software/i.test(gpu)) return 0;
-  if (/apple m\d|rtx|gtx 1[06]|radeon rx|arc\W+[ab]\d/i.test(gpu)) return 4;
-  return 2;
-}
+/** first guess from the graphics card's name: a strong one starts at High and only leaves it when it proves too slow */
+export function firstRung(gpu: string): number { return [0, 3, 6][strength(gpu)]!; }
 const WINDOW = 0.5, SLOW = 0.0195, FAST = 0.0178, SETTLE = 0.35;
 export class Adapt {
   private sum = 0; private n = 0; private min = 9; private max = 0; private slow = 0; private good = 0; private wait = 0.5; private capped = false; private readonly fails = LADDER.map(() => 0);
   /** `top`: the highest rung that this screen can show */
   constructor(public rung: number, public top = LADDER.length - 1) { this.rung = Math.min(rung, top); }
   private go(to: number): boolean { to = Math.max(0, Math.min(this.top, to)); this.slow = this.good = 0; this.wait = SETTLE; if (to === this.rung) return false; this.rung = to; return true; }
+  /** loading in the background made it stutter: that was not the picture's fault */
+  forgive(): void { this.fails.fill(0); this.slow = this.good = 0; this.sum = this.n = this.max = 0; this.min = 9; this.wait = 1; }
   /** true when the rung changed */
   add(dt: number): boolean {
     if (dt <= 0) return false; if (dt > 0.6) dt = 0.6; // a stall or a hidden tab
@@ -34,6 +34,6 @@ export class Adapt {
     }
     this.slow = 0; if (avg > fast) { this.good = 0; return false; }
     const next = this.rung + 1; if (next > this.top || this.fails[next]! >= 2) return false;
-    return ++this.good * WINDOW >= (this.fails[next] ? 45 : 5) && this.go(next);
+    return ++this.good * WINDOW >= (this.fails[next] ? 30 : 2) && this.go(next);
   }
 }

@@ -6,14 +6,14 @@ import { STAIR_FOOT } from './nav';
 import type { Town } from './town';
 import { flat } from './types';
 
-export const OFFICER = { delay: 12, speed: 0.72, reach: 0.95, windup: 0.9, slip: 1.1, pull: 60, rest: 4, notesEvery: 9, notes: 2.4, leaveAt: 48, grace: 2 };
+export const OFFICER = { delay: 12, speed: 0.7, reach: 0.95, windup: 1.1, slip: 1.1, pull: 60, rest: 4, notesEvery: 9, notes: 2.4, leaveAt: 48, grace: 2 };
 export class Officer {
-  state: 'away' | 'coming' | 'climb' | 'chase' | 'reach' | 'hold' | 'rest' | 'notes' | 'wait' | 'leave' = 'away';
+  state: 'away' | 'coming' | 'climb' | 'chase' | 'reach' | 'hold' | 'rest' | 'notes' | 'wait' | 'warn' | 'listen' | 'leave' = 'away'; private heard = -99; private grabs = 0;
   t = 0; private walked = 0; private path: Vec3[] | null = null; private pathT = 0; private upFor = 9; private slipT = 0;
   constructor(private readonly w: Town) {}
-  reset(): void { this.state = 'away'; this.t = this.walked = this.slipT = 0; this.path = null; this.upFor = 9; }
+  reset(): void { this.state = 'away'; this.t = this.walked = this.slipT = 0; this.path = null; this.upFor = 9; this.heard = -99; this.grabs = 0; }
   start(): Vec3 { return this.w.c.world.spawnPoints.officer ?? [STAIRS.x, 0, STAIRS.z + STAIR_FOOT - 0.3]; }
-  private set(s: Officer['state']): void { this.state = s; this.t = 0; }
+  private set(s: Officer['state']): void { if (s !== 'hold') this.w.officer.gestures.hold = {}; this.state = s; this.t = 0; }
   private say(s: string, anger = 0.4, every = 0): void { this.w.bark('officer', s, anger, every); }
   private walk(to: Vec3, near: number, dt: number, speed = OFFICER.speed): boolean {
     const w = this.w, b = w.officer; if (b.far(to) < near) { b.stand(b.yaw(to)); return true; }
@@ -36,27 +36,31 @@ export class Officer {
       b.reset([s[0], hit ? hit.point[1] : s[1], s[2]], Math.PI); w.officerHere = true; this.set('climb'); return;
     }
     this.upFor = hero.fallen ? 0 : this.upFor + dt;
-    const p = hero.pelvis(), d = flat(p, b.pos);
-    if (!b.steady) { if (this.state === 'hold') this.letGo(true); if (this.state !== 'climb' && this.state !== 'leave') this.set('rest'); return; }
+    const p = hero.pelvis(), d = flat(p, b.pos), valya = w.mind('valya')!; b.gestures.gaze = this.state === 'leave' ? null : this.state === 'notes' ? [b.pos[0] + Math.sin(b.heading) * 0.4, 1.0, b.pos[2] + Math.cos(b.heading) * 0.4] : this.state === 'listen' ? valya.body.head : hero.head();
+    if (!b.steady) { b.gestures.hold = {}; if (this.state === 'hold') this.letGo(true); if (this.state !== 'climb' && this.state !== 'leave') this.set('rest'); return; }
     if (w.police === 'here' && w.points < O.leaveAt && this.state !== 'hold' && this.state !== 'leave') { this.say('leave', 0); w.tell('officer', 'leave'); this.set('leave'); this.path = null; }
     switch (this.state) {
       case 'climb':
         b.gesture('none'); if (b.pos[2] > STAIRS.z - 0.5) { b.move(O.speed, b.yaw([STAIRS.x, 0, STAIRS.z - 0.9])); if (this.t < 25) return; }
-        w.police = 'here'; c.bus.emit('police', { state: 'arrived' }); this.say('arrive', 0.5); this.set('chase'); break;
+        w.police = 'here'; c.bus.emit('police', { state: 'arrived' }); this.say('arrive', 0.5); w.tell('officer', 'arrive', 'hero'); this.set('warn'); break;
+      case 'warn': // he takes in the scene, adjusts his belt, points: time enough to get moving
+        b.stand(b.yaw(p)); b.gesture(this.t < 1.8 ? 'hips' : 'point'); if (this.t > 2) this.say('order', 0.4, 5); if (this.t > 3.8 + 1.5 * w.director.mercy) this.set('chase'); break;
       case 'chase':
         b.gesture('none'); this.walked += dt; this.say('order', 0.4, 5);
+        if (valya.task?.id === 'shield' && b.far(valya.body.pos) < 1.5 && w.t - this.heard > 25) { this.heard = w.t; this.set('listen'); break; } // she buys him a few seconds
         if (hero.fallen) { if (this.walk(p, 1.15, dt)) this.set('wait'); break; }
         if (this.walked > O.notesEvery && d > 1.3) { this.walked = 0; this.say('notes', 0); w.tell('officer', 'notes'); this.set('notes'); break; }
         if (this.walk(p, O.reach - 0.05, dt) && this.upFor > O.grace) { this.say('reach', 0.7); w.tell('officer', 'reach', 'hero'); this.set('reach'); }
         break;
-      case 'notes': b.stand(b.yaw(p)); b.gesture('write'); if (this.t > O.notes) this.set('chase'); break;
+      case 'listen': b.stand(b.yaw(valya.body.pos)); b.gesture('behind'); if (this.t > 4.5) this.set('chase'); break;
+      case 'notes': b.stand(b.yaw(p)); b.gesture('write'); if (this.t > O.notes * (1 + w.director.mercy)) this.set('chase'); break;
       case 'wait': b.stand(b.yaw(p)); b.gesture('write'); this.say('getup', 0.2, 4); if (!hero.fallen && this.upFor > O.grace) this.set('chase'); break;
       case 'reach':
         b.stand(b.yaw(p)); b.gesture('reach'); if (hero.fallen) { this.set('wait'); break; } if (d > O.reach + 0.3) { this.set('chase'); break; }
-        if (this.t > O.windup && d < O.reach + 0.12) { this.set('hold'); this.slipT = 0; this.say('hold', 0.8); w.tell('officer', 'hold', 'hero'); c.bus.emit('police', { state: 'holding' }); }
+        if (this.t > O.windup * (this.grabs ? 1 : 1.45) * (1 + 0.5 * w.director.mercy) && d < O.reach + 0.12) { this.set('hold'); this.grabs++; this.slipT = 0; this.say('hold', 0.8); w.tell('officer', 'hold', 'hero'); c.bus.emit('police', { state: 'holding' }); }
         break;
       case 'hold': {
-        b.stand(b.yaw(p)); b.gesture('reach');
+        b.stand(b.yaw(p)); b.gesture('reach'); { const q = hero.chest().pos, h = b.gestures.hold, sx = Math.cos(b.heading) * 0.13, sz = -Math.sin(b.heading) * 0.13; if (d < 1.05) { h.l = [q[0] + sx, q[1] + 0.12, q[2] + sz]; h.r = [q[0] - sx, q[1] + 0.12, q[2] - sz]; } else b.gestures.hold = {}; }
         if (hero.fallen) { this.letGo(false); this.set('wait'); break; } // slid out of his jacket
         this.slipT = d > O.slip ? this.slipT + dt : 0; if (this.slipT > 0.1) { this.letGo(true); break; }
         const f = Math.min(O.pull, Math.max(0, (d - 0.72) * 260)), k = f / (d || 1); hero.pull([(b.pos[0] - p[0]) * k, 0, (b.pos[2] - p[2]) * k]); break;

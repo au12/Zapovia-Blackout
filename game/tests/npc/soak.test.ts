@@ -22,7 +22,7 @@ it('ten minutes of shoves, thrown things, blackouts and falls', async () => {
       else if (w.officerHere) w.officer.knock(d, 80);
     }
     if (s.hero.fallen) { const f = Math.floor(t * 2) % 4; s.input.legL = f === 0; s.input.legR = f === 2; } else s.input.legL = s.input.legR = false;
-    { const k = w.bodies().filter((b) => !b.steady).length; if (k > 2 && maxLoose < 3) fast.push(...ring, `placed three loose ${w.bodies().map((b) => `${b.id} ${b.walker.mode} may ${b.mayFall}`)}`); maxLoose = Math.max(maxLoose, k); } ms.push(s.sim.stats().stepMs);
+    { const k = w.bodies().filter((b) => !b.steady).length; if (k > 2 && maxLoose < 3) fast.push(...ring, `placed three loose ${w.bodies().map((b) => `${b.id} ${b.walker.mode}`)}`); maxLoose = Math.max(maxLoose, k); } ms.push(s.sim.stats().stepMs);
     for (const v of n.list()) {
       const q = st[v.id] ??= { p: v.pos, t, worst: 0, ids: new Set(), down: 0, maxV: 0 }; if (!v.pos.every(Number.isFinite)) nan++;
       q.ids.add(v.action); if (v.body === 'walking') q.down = 0; else if (!w.bodyOf(v.id)!.touchingHero) q.down += 1 / 60; q.worst = Math.max(q.worst, q.down);

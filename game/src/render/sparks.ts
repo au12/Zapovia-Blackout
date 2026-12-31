@@ -43,3 +43,27 @@ void main(){ float y = c.y, w = 1.-abs(c.x), body = smoothstep(0.,.35,y)*(1.-y*.
   }
   clear(): void { this.life.fill(0); this.heat.fill(0); this.live = 0; this.mesh.visible = false; }
 }
+
+const M = 40;
+/** Smoke: soft gray puffs that rise, spread and thin out. One draw. */
+export class Smoke {
+  readonly mesh: THREE.Mesh; private readonly at = new Float32Array(M * 4); private readonly look = new Float32Array(M * 4); private readonly v = new Float32Array(M * 3); private readonly age = new Float32Array(M).fill(9); private readonly span = new Float32Array(M).fill(1); private next = 0; private owed = 0;
+  readonly light = { value: new THREE.Color(0.2, 0.2, 0.2) };
+  constructor() {
+    const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(2, 2); g.index = q.index; g.setAttribute('position', q.attributes.position!); g.instanceCount = M;
+    for (const [n, a] of [['at', this.at], ['look', this.look]] as const) g.setAttribute(n, new THREE.InstancedBufferAttribute(a, 4).setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { lit: this.light },
+      vertexShader: 'attribute vec4 at, look; varying vec2 c; varying vec4 k; void main(){ c = position.xy; k = look; float s = sin(look.y), o = cos(look.y); vec4 p = viewMatrix*vec4(at.xyz,1.); p.xy += mat2(o,s,-s,o)*position.xy*at.w; gl_Position = look.x > .002 ? projectionMatrix*p : vec4(0.,0.,2.,1.); }',
+      fragmentShader: `varying vec2 c; varying vec4 k; uniform vec3 lit; float h(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+void main(){ vec2 p = c*1.6+k.z; float s = n(p*1.3+n(p*2.1)*1.4)*.6+n(p*4.)*.4, r = length(c), a = smoothstep(1., .1, r+(s-.5)*.9)*k.x*smoothstep(1., .75, r); gl_FragColor = vec4(lit*(.75+.5*s)+vec3(1.6,.6,.15)*k.w, a); }` }));
+    this.mesh.frustumCulled = false; this.mesh.name = 'smoke'; this.mesh.renderOrder = 5;
+  }
+  puff(p: Vec3, n: number, hot = 0): void { for (let j = 0; j < n; j++) { const i = this.next; this.next = (i + 1) % M; this.at.set([p[0] + (Math.random() - 0.5) * 0.05, p[1] + (Math.random() - 0.5) * 0.04, p[2] + 0.03 + Math.random() * 0.04, 0.03], i * 4); this.look.set([0, Math.random() * 6.3, Math.random() * 50, hot], i * 4); this.v.set([(Math.random() - 0.5) * 0.12, 0.16 + Math.random() * 0.22, 0.03 + Math.random() * 0.1], i * 3); this.age[i] = 0; this.span[i] = 2 + Math.random() * 2.4; } }
+  /** a joint that glows and smokes on its own */
+  seep(p: Vec3, dt: number): void { this.owed += dt * 5; if (this.owed > 1) { this.owed = 0; this.puff(p, 1, 0.15); } }
+  frame(dt: number): void {
+    let on = false; for (let i = 0; i < M; i++) { const t = (this.age[i]! += dt) / this.span[i]!; if (t >= 1) { this.look[i * 4] = 0; continue; } on = true; for (let k = 0; k < 3; k++) this.at[i * 4 + k]! += this.v[i * 3 + k]! * dt * (1 - t * 0.6); this.at[i * 4 + 3] = 0.035 + 0.24 * Math.sqrt(t); this.look[i * 4] = 0.34 * Math.min(1, t * 9) * (1 - t) ** 1.5; this.look[i * 4 + 1]! += dt * 0.25 * (i % 2 ? 1 : -1); this.look[i * 4 + 3]! *= 1 - dt * 5; }
+    this.mesh.visible = on; if (on) { this.mesh.geometry.attributes.at!.needsUpdate = true; this.mesh.geometry.attributes.look!.needsUpdate = true; }
+  }
+  clear(): void { this.age.fill(9); }
+}

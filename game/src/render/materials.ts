@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const loader = new THREE.TextureLoader(), textures = new Map<string, THREE.Texture>(), made = new Map<string, THREE.Material>();
 function tex(file: string, color = false): THREE.Texture {
   let t = textures.get(file);
-  if (!t) { t = loader.load(`./textures/${file}.webp`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (color) t.colorSpace = THREE.SRGBColorSpace; textures.set(file, t); }
+  if (!t) { t = loader.load(`./textures/${file}.webp`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (color) t.colorSpace = THREE.SRGBColorSpace; textures.set(file, t); }
   return t;
 }
 interface Def { color: number; rough: number; metal?: number; map?: string; normal?: boolean; arm?: boolean; glass?: number; coat?: number }
@@ -13,7 +13,9 @@ const DEFS: Record<string, Def> = {
   steel: { color: 0xd0d4d8, rough: 0.24, metal: 1 },
   rust: { color: 0xb9886a, rough: 0.9, metal: 0.25, map: 'rust', normal: true },
   greenmetal: { color: 0xb8c2a8, rough: 0.55, metal: 0.2, map: 'greenmetal', normal: true },
+  cabinet: { color: 0xffffff, rough: 0.42, metal: 0.05, map: 'cabinet', normal: true },
   wood: { color: 0xc9a27c, rough: 0.7, map: 'door', normal: true },
+  oldpaint: { color: 0xcfcbbb, rough: 0.6, map: 'oldpaint', normal: true },
   oldwood: { color: 0xffffff, rough: 0.8, map: 'wood', normal: true },
   door: { color: 0xd8b9a0, rough: 0.6, map: 'door', normal: true },
   cloth: { color: 0x8a8274, rough: 0.95 },
@@ -53,7 +55,7 @@ export const isNamed = (name: string) => name.split(':')[0]! in DEFS;
 
 /** Tiling noise, baked once: red = four octaves, green = one. Reading it is far cheaper than computing it per pixel. */
 let noise: THREE.DataTexture | null = null;
-function noiseTex(): THREE.DataTexture {
+export function noiseTex(): THREE.DataTexture {
   if (noise) return noise; const N = 512, L = 32, out = new Uint8Array(N * N * 4), fr = (x: number) => x - Math.floor(x), sum = new Float32Array(N * N), one = new Float32Array(N * N);
   for (const [m, amp, off] of [[1, 0.5, 0], [2, 0.27, 7], [4, 0.15, 3], [9, 0.08, 0]] as const) {
     const n = L * m, h = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let a = fr((x + off + 0.5) * 123.34), b = fr((y + off + 0.5) * 456.21); const d = a * (a + 45.32) + b * (b + 45.32); a += d; b += d; h[y * n + x] = fr(a * b); }
@@ -94,6 +96,29 @@ float gf(vec2 p){return texture2D(tNoise, p/32.).r;}`)
 { vec3 L = uBulb.xyz - vGw; float d = length(L), k = 1. - pow(d / 6., 4.); k = max(k, 0.); reflectedLight.directDiffuse += uBulbC * uBulb.w * k * k / max(pow(d, 1.4), .01) * max(dot(L / d, inverseTransformDirection(normal, viewMatrix)), 0.) * BRDF_Lambert(diffuseColor.rgb); }`);
   };
   m.customProgramCacheKey = () => key; made.set(key, m); return m;
+}
+/** One painted picture per wall, floor and ceiling (tools/light/paint.py): color, and normal x, normal y, roughness in one file. */
+export type ShellName = 'wallN' | 'wallS' | 'wallW' | 'wallE' | 'floor' | 'ceil';
+const shells = new Map<ShellName, THREE.MeshStandardMaterial>();
+export function shell(name: ShellName): THREE.MeshStandardMaterial {
+  const old = shells.get(name); if (old) return old; const m = new THREE.MeshStandardMaterial({ roughness: 1 }); m.name = `shell:${name}`; shells.set(name, m);
+  m.map = shellTex(name, 'c', '_s'); m.normalMap = shellTex(name, 'n', '_s'); if (name === 'floor') m.defines = { ...m.defines, MIRROR: 1 };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.tNoise = { value: noiseTex() };
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tNoise; vec3 zN;')
+      .replace('#include <roughnessmap_fragment>', 'zN = texture2D(normalMap, vNormalMapUv).rgb; vec2 zd = texture2D(tNoise, vNormalMapUv*37.).rg-.5; float zc = smoothstep(2.6, .7, length(vViewPosition)); float roughnessFactor = clamp(zN.b + zd.x*.16*zc, .04, 1.); diffuseColor.rgb *= 1.+zd.x*.22*zc;')
+      .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', '')
+      .replace('#include <normal_fragment_maps>', `vec3 mapN = vec3(zN.xy*2.-1., 0.); if (zc > 0.) { vec2 e = vec2(1./512., 0.), q = vNormalMapUv*37.; float h = texture2D(tNoise, q).r; mapN.xy += zc*.9*vec2(h-texture2D(tNoise, q+e).r, h-texture2D(tNoise, q+e.yx).r); }
+mapN.xy *= normalScale; mapN.z = sqrt(max(.05, 1.-dot(mapN.xy, mapN.xy))); normal = normalize(tbn*mapN);`);
+  };
+  m.customProgramCacheKey = () => 'shell'; return m;
+}
+function shellTex(name: ShellName, k: 'c' | 'n', small: string): THREE.Texture { const f = `${name}_${k}${small}`; let t = textures.get(f); if (!t) { t = loader.load(`./textures/${f}.webp`); t.anisotropy = 8; if (k === 'c') t.colorSpace = THREE.SRGBColorSpace; textures.set(f, t); } return t; }
+/** the full-size wall pictures, fetched behind the small ones; swapped in one by one so that no frame stalls */
+export async function sharpenShells(upload: (t: THREE.Texture) => void, alive: () => boolean): Promise<void> {
+  for (const [name, m] of shells) for (const k of ['c', 'n'] as const) {
+    try { const t = await loader.loadAsync(`./textures/${name}_${k}.webp`); if (!alive()) { t.dispose(); return; } t.anisotropy = 16; if (k === 'c') t.colorSpace = THREE.SRGBColorSpace; upload(t); if (k === 'c') m.map = t; else m.normalMap = t; await new Promise((r) => setTimeout(r, 60)); } catch (e) { console.warn('render: wall picture', name, e); }
+  }
 }
 /** wait for the first textures, so the title is never gray */
 export const texturesReady = (): Promise<void> => new Promise((done) => { const t0 = performance.now(), look = () => ([...textures.values()].every((t) => t.image) || performance.now() - t0 > 8000 ? done() : setTimeout(look, 40)); look(); });

@@ -31,5 +31,18 @@ export const FURNITURE: Record<string, { pos: Vec3; half: Vec3 }> = {
   'tool-stand': { pos: [-3.2, 0.46, -1.0], half: [0.22, 0.46, 0.7] },
   'drink-table': { pos: [3.2, 0.46, -1.0], half: [0.22, 0.46, 0.7] },
   'shelf-f11': { pos: [-3.1, 1.02, -2.12], half: [0.3, 0.02, 0.16] },
-  'shelf-f12': { pos: [3.1, 1.02, -2.12], half: [0.3, 0.02, 0.16] },
+  'shelf-f12': { pos: [3.1, 0.7, -2.12], half: [0.3, 0.02, 0.16] },
+  /** under the cabinet: whatever he puts down or loses at work ends up here */
+  'shelf-panel': { pos: [0.13, 0.66, -2.23], half: [0.62, 0.02, 0.07] },
+  crate: { pos: [3.15, 0.25, 1.95], half: [0.24, 0.25, 0.28] },
+};
+/** Small things fixed to the walls: middle of each, and the way it faces. */
+export const FIXTURES: Record<string, { pos: Vec3; yaw: number; half: Vec3 }> = {
+  hook: { pos: [-1.05, 1.5, -2.27], yaw: 0, half: [0.012, 0.02, 0.03] },
+  'switch-landing': { pos: [1.35, 1.35, -2.28], yaw: 0, half: [0.04, 0.04, 0.02] },
+  calendar: { pos: [3.48, 1.5, -0.1], yaw: -Math.PI / 2, half: [0.11, 0.15, 0.012] },
+  chute: { pos: [3.44, 0.95, 1.6], yaw: -Math.PI / 2, half: [0.19, 0.17, 0.06] },
+  'stair-button': { pos: [3.48, 1.3, 2.08], yaw: -Math.PI / 2, half: [0.03, 0.03, 0.02] },
+  housephone: { pos: [-3.45, 1.35, 1.32], yaw: Math.PI / 2, half: [0.08, 0.12, 0.05] },
+  mailbox: { pos: [-3.42, 1.3, 1.8], yaw: Math.PI / 2, half: [0.2, 0.22, 0.08] },
 };

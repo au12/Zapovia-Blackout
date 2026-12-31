@@ -35,7 +35,7 @@ describe('rules of the cabinet', () => {
 describe('loose things', () => {
   it('lie still, and are where they were after a restart', async () => {
     const r = await ghost(); r.run(5); const at = [...r.world.interactables.values()].filter((i) => !i.fixed && r.sim.mass(i.body) > 0).map((i) => [i.id, i.gripPoint()] as const);
-    for (const [id, p] of at) { const y = r.sim.vel(r.world.interactables.get(id)!.body); expect(Math.hypot(...y), id).toBeLessThan(0.1); expect(p[1], id).toBeGreaterThan(id === 'boot' ? 0.08 : 0.25); }
+    for (const [id, p] of at) { const y = r.sim.vel(r.world.interactables.get(id)!.body); expect(Math.hypot(...y), id).toBeLessThan(0.1); expect(p[1], id).toBeGreaterThan(['boot', 'ball', 'accordion', 'slipper-a', 'slipper-b'].includes(id) ? 0.02 : 0.25); }
     r.flats(); r.bring('R', 'wire-n12', 'stud-pe'); r.grab('L', 'pan'); r.move('L', [0, 1, 0], 3); r.g.actions.restart(); r.run(5);
     expect([...r.world.interactables.keys()].sort()).toEqual(at.map(([id]) => id).concat([...r.world.interactables.values()].filter((i) => i.fixed || r.sim.mass(i.body) === 0).map((i) => i.id)).sort());
     for (const [id, p] of at) { const q = r.at(id); expect(Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]), id).toBeLessThan(0.05); }

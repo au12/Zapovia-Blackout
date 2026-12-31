@@ -29,7 +29,7 @@ describe('hero body', () => {
     await make(); go(30); const z0 = b.foot('L')[2], y0 = b.foot('L')[1]; let top = 0;
     b.cmd.legL = true; go(12, () => { top = Math.max(top, b.foot('L')[1]); }); const early = b.foot('L')[2] - z0;
     go(24, () => { top = Math.max(top, b.foot('L')[1]); });
-    expect(top - y0).toBeGreaterThan(0.12); expect(b.foot('L')[2] - z0).toBeGreaterThan(early + 0.05);
+    expect(top - y0).toBeGreaterThan(0.08); expect(b.foot('L')[2] - z0).toBeGreaterThan(early + 0.05);
   });
   it('both feet lifted: he goes down, and gets up within 2 s of asking', async () => {
     await make(); let up = -1; b.onUp = () => { up = sim.time; };

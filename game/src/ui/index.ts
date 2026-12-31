@@ -1,204 +1,196 @@
-/** Everything on paper: title, HUD, pause, tribunal. Text here is covered by LICENSE-ASSETS.md. */
-import type { ActorId, Ctx, FlatId, Module, Result, Settings } from '../contract';
+/** Everything on paper: menus, briefing, HUD, results. Text here is covered by LICENSE-ASSETS.md. */
+import type { ActorId, Ctx, Module, Settings, Side, Vec3 } from '../contract';
 import type { GameActions } from '../core/game';
 import { project } from '../core/lens';
-import { downloadReport, VERSION } from '../core/report';
+import { downloadReport } from '../core/report';
 import type { HeroX } from '../hero';
-import type { WorldX } from '../world';
-import type { CircuitX } from '../circuit';
+import { scheme, type Scheme } from '../input';
+import { job } from '../rules/job';
 import { chargeSheet } from '../story/charges';
+import { cap, esc } from './art';
+import { createCoach } from './coach';
+import * as page from './screens';
+import type { Best, ResultX, SettingsX } from './screens';
 import { CSS } from './style';
 
 const NAMES: Record<ActorId, string> = { hero: 'Gennady', valya: 'Valya, flat 11', tikhon: 'Tikhon, flat 12', olga: 'Olga, flat 13', officer: 'The officer' };
 const ANGER = ['Quiet', 'Muttering', 'Complaining', 'Shouting', 'Dialing', 'Officer!'];
 const SECTION = { door: ['The panel door', 110], flats: ['The flats cover', 230], main: ['The main cover', 400] } as const;
-const FLATS: FlatId[] = ['f11', 'f12', 'f13', 'f14', 'f16'];
-const HINTS: [id: string, html: string][] = [
-  ['walk', '<kbd>A</kbd><kbd>D</kbd> hold to lift a leg, release to step'],
-  ['reach', '<kbd>Left</kbd><kbd>Right</kbd> mouse: hold on a thing until he grips it'],
-  ['drop', 'Tap that button again to let go'],
-  ['drink', 'To drink: hold that button, aim at his face'],
-  ['bow', '<kbd>W</kbd> bow <kbd>S</kbd> lean back'],
-  ['view', '<kbd>V</kbd> bodycam'],
-];
-const LS = 'zapovia-settings', ACT = (a: string, t: string, go = false) => `<button type="button" data-act="${a}"${go ? ' class="go"' : ''}>${t}</button>`;
-const esc = (s: string) => s.replace(/[&<>"]/g, (m) => `&#${m.charCodeAt(0)};`);
+const LS = 'zapovia-settings', FILE = 'zapovia-file-1', SIDES: Side[] = ['L', 'R'];
+const read = <T>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? 'null') as T | null; } catch { return null; } };
+const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window */ } };
+interface Tune { playTitle?(): void; stopTitle?(): void }
 
 export function createUi(root: HTMLElement, actions: GameActions): Module {
   let c: Ctx, off: (() => void)[] = [];
   const style = document.createElement('style'); style.textContent = CSS; document.head.append(style);
   const make = (cls: string, html = '') => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; root.append(d); return d; };
+  const chip = (n: string) => `<div class="zb-mark" data-e="${n}" hidden><i></i><span></span></div>`;
   const hud = make('zb-hud', `
-    <div class="zb-slip zb-job"><span class="zb-cap">Work order 12</span><b data-e="goal"></b><i data-e="tip"></i><div class="zb-bar" data-e="passbar"><span data-e="pass"></span></div></div>
-    <div class="zb-meters">
-      <div class="zb-slip zb-volts"><span class="zb-cap">Insulation</span><div><b data-e="volts"></b></div><div class="zb-scale" data-e="scale"><span></span><span></span><span></span><span></span><em>door</em><em>flats</em><em></em><em>main</em></div></div>
-      <div class="zb-slip zb-anger" data-e="anger"><span class="zb-cap">The landing</span><div class="zb-steps"><span></span><span></span><span></span><span></span><span></span></div><b data-e="mood"></b></div>
-    </div>
-    <div class="zb-keys">${HINTS.map(([k, h]) => `<div class="zb-key" data-k="${k}">${h}</div>`).join('')}</div>
-    <div class="zb-mark" data-e="markL" hidden><i></i><span></span></div><div class="zb-mark" data-e="markR" hidden><i></i><span></span></div>
-    <div class="zb-dot" data-e="dot"></div>
+    <div class="zb-job" data-e="job"><span class="zb-cap" data-e="act"></span><b data-e="goal"></b><p data-e="tip"></p><div class="zb-bar" data-e="passbar" hidden><span data-e="pass"></span></div></div>
+    <div class="zb-meters"><div class="zb-volts" data-e="volts" title="Insulation"><span class="zb-cap">Insulated to</span><b data-e="v"></b><ol><li>110</li><li>230</li><li></li><li>400</li></ol></div>
+      <div class="zb-anger" data-e="anger"><span class="zb-cap">Landing</span><b data-e="mood"></b><ol><li></li><li></li><li></li><li></li><li></li></ol></div></div>
+    <div class="zb-arrow" data-e="arrow" hidden><svg viewBox="0 0 40 46"><path d="M13 2h14v20h11L20 44 2 22h11z"/></svg></div>
+    ${chip('hover')}${chip('markL')}${chip('markR')}<div class="zb-dot" data-e="dot"></div>
+    <div class="zb-coach" data-e="coach" hidden></div>
     <div class="zb-phone" data-e="phone" hidden>FLAT 13, PHONE, BATTERY 4%</div>
-    <div class="zb-slip zb-up" data-e="up" hidden></div>
-    <div class="zb-slip zb-refuse" data-e="refuse" hidden></div>
-    <div class="zb-alert" data-e="alert" hidden></div>
+    <div class="zb-up" data-e="up" hidden></div><div class="zb-refuse" data-e="refuse" hidden></div><div class="zb-alert" data-e="alert" hidden></div>
     <div class="zb-say" data-e="say" role="status" hidden></div>`);
   const screen = make('zb-screen'); screen.hidden = true;
-  const el = (n: string) => hud.querySelector<HTMLElement>(`[data-e="${n}"]`)!;
-  const E = Object.fromEntries(['goal', 'tip', 'pass', 'passbar', 'volts', 'scale', 'anger', 'mood', 'markL', 'markR', 'dot', 'phone', 'up', 'refuse', 'alert', 'say'].map((n) => [n, el(n)])) as Record<string, HTMLElement>;
-  const keys = Object.fromEntries(HINTS.map(([k]) => [k, hud.querySelector<HTMLElement>(`[data-k="${k}"]`)!])) as Record<string, HTMLElement>;
+  const grain = make('zb-grain'), wipe = make('zb-wipe'); grain.hidden = wipe.hidden = true; // the same film stock as the opening
+  { const k = document.createElement('canvas'); k.width = k.height = 192; const g = k.getContext('2d'); if (g) { const d = g.createImageData(192, 192); for (let i = 0; i < d.data.length; i += 4) { const n = Math.random(); d.data[i] = d.data[i + 1] = d.data[i + 2] = n > 0.5 ? 255 : 0; d.data[i + 3] = Math.abs(n - 0.5) * 50; } g.putImageData(d, 0, 0); grain.style.background = `url(${k.toDataURL()}) 0 0/288px`; } }
+  const PAPER: Record<string, string> = { title: '#17120f', brief: '#e6a723', how: '#1b6863', settings: '#43203a', credits: '#43203a', tribunal: '#cf4125' }; let shown = '';
+  /** the old card tears into bands and leaves */
+  const tear = (from: string) => { wipe.innerHTML = Array.from({ length: 5 }, (_, i) => `<i style="top:${i * 20 - 0.7}%;background:${i % 2 ? '#17120f' : PAPER[from]};animation-delay:${i * 0.03}s"></i>`).join(''); wipe.hidden = false; setTimeout(() => { wipe.hidden = true; wipe.innerHTML = ''; }, 520); };
+  const E = Object.fromEntries([...hud.querySelectorAll<HTMLElement>('[data-e]')].map((e) => [e.dataset.e!, e])) as Record<string, HTMLElement>;
   // write to the page only when something changed
   const cache = new WeakMap<HTMLElement, string>();
-  const html = (e: HTMLElement, s: string) => { if (cache.get(e) !== s) { cache.set(e, s); e.innerHTML = s; } };
+  const html = (e: HTMLElement, s: string) => { if (cache.get(e) === s) return false; cache.set(e, s); e.innerHTML = s; return true; };
   const show = (e: HTMLElement, on: boolean) => { if (e.hidden === on) e.hidden = !on; };
+  const cls = (e: HTMLElement, n: string, on: boolean) => { if (e.classList.contains(n) !== on) e.classList.toggle(n, on); };
+  const again = (e: HTMLElement, n: string) => { e.classList.remove(n); void e.offsetWidth; e.classList.add(n); };
 
-  let settingsOpen = false, saved = '', sayT = 0, refuseT = 0, steps = 0, grabs = 0, lit = 0, wasLit = false, holdT = -1, viewT = -1, result: Result | null = null;
-  const open = new Set<string>(), used = new Set<string>();
-  const use = (k: string) => { if (used.has(k)) return; used.add(k); const n = keys[k]!; n.classList.add('done'); setTimeout(() => { if (used.has(k)) n.hidden = true; }, 900); };
+  let view: 'title' | 'brief' | 'how' | 'settings' | 'credits' = 'title', saved = '', forced: Scheme['pointer'] | null = null, tune: Tune | null = null, touched = false;
+  let sayT = 0, refuseT = 0, lit = 0, holdT = -1, goalT = 0, goalId = '', heat = 0, sayUp = false, result: ResultX | null = null, best: Best | null = null, before: Best | null = null;
+  const age: Record<Side, number> = { L: 99, R: 99 }, down = new Set<string>();
+  const coach = createCoach(() => c);
+  const dev = (): Scheme => ({ ...scheme(), ...(forced ? { pointer: forced } : {}) });
+  const opts = () => c.settings as SettingsX;
 
-  function objective(): [string, string] {
-    const m = c.state.measures, p = c.circuit.flatPowered('f12');
-    if (c.state.phase === 'won') return ['Flat 12 has light', 'Sign here. Do not touch anything.'];
-    if (p) return [`Keep flat 12 lit: ${Math.max(0, Math.ceil(10 - lit))} s`, 'Nobody breathe.'];
-    if (!open.has('door')) return m < 1 ? ['Get rated for 100 V', 'Regulation 40. The bottle is on the east table.'] : ['Open the panel door', 'North wall. Take the handle.'];
-    if (!open.has('flats')) return m < 2 ? ['Get rated for 200 V', 'The flats cover needs two measures.'] : ['Open the flats cover', 'It is behind the panel door.'];
-    if (wasLit && FLATS.every((f) => !c.circuit.flatPowered(f))) {
-      if (!open.has('main')) return m < 4 ? ['Main tripped. Get rated for 400 V', 'The main cover needs four measures.'] : ['Open the main cover', 'Everyone is waiting. In the dark.'];
-      return ['Reset the main switch', 'Drag it fully down, then up.'];
-    }
-    const p12 = (c.world as WorldX).panel, w12 = p12?.ends?.get('wire-n12');
-    if (w12?.clamped && w12.at === 'stud-n12' && !p12.taped.has('stud-n12')) return ['That stud is burnt', 'The wire only glows. Hold tape on it (west table), or pull it off and use another stud.'];
-    const sw = (c.circuit as CircuitX).switchState('main');
-    if (sw !== 'on') return open.has('main') ? ['Reset the main switch', 'Drag it fully down, then up.'] : m < 4 ? ['Main is off. Get rated for 400 V', 'The main cover needs four measures.'] : ['Open the main cover', 'The main switch is behind it.'];
-    return wasLit ? ['Flat 12 is dark again', 'Check its wire, its breaker, then the main.'] : ['Reconnect flat 12', 'Blue wire, middle column. Hold it on a stud.'];
+  function apply(): void {
+    const s = opts(); root.classList.toggle('zb-calm', s.motion === 'reduced'); root.style.setProperty('--sub', String(s.subs ?? 1));
   }
-  function settingsHtml(): string {
-    const s = c.settings, opt = (v: string) => `<option value="${v}"${s.quality === v ? ' selected' : ''}>${v[0]!.toUpperCase()}${v.slice(1)}</option>`;
-    return `<div class="zb-set"><label for="zb-v">Volume</label><input id="zb-v" data-set="volume" type="range" min="0" max="1" step=".05" value="${s.volume}">
-      <label for="zb-m">Mouse speed</label><input id="zb-m" data-set="mouse" type="range" min="1" max="2" step=".1" value="${s.mouse}">
-      <label for="zb-q">Picture quality</label><select id="zb-q" data-set="quality">${['auto', 'high', 'medium', 'low'].map(opt).join('')}</select>
-      <label for="zb-r">Reduced motion</label><input id="zb-r" data-set="motion" type="checkbox"${s.motion === 'reduced' ? ' checked' : ''}>
-      <label for="zb-f">Reduced flashes</label><input id="zb-f" data-set="flashes" type="checkbox"${s.flashes ? '' : ' checked'}></div>`;
-  }
-  const head = (form: string) => `<div class="zb-head"><b>Zapovia Municipal Housing Department</b><span>${form}</span></div>`;
-  const foot = `<p class="zb-foot">A comedy. Nothing here is real electrical advice. Asset credits: <a href="./CREDITS.md" target="_blank" rel="noopener">CREDITS.md</a>. Version ${esc(VERSION)}.</p>`;
   function paint(): void {
-    const p = c.state.phase, was = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.act : undefined;
-    root.classList.toggle('zb-calm', c.settings.motion === 'reduced');
+    const p = c.state.phase, act = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : {}, was = act.act, wasPick = act.pick && `[data-pick="${act.pick}"][data-v="${act.v}"]`, scroll = screen.scrollTop; apply();
     hud.hidden = p === 'title' || p === 'loading' || p === 'tribunal';
-    screen.hidden = !(p === 'title' || p === 'paused' || p === 'tribunal');
-    if (screen.hidden) { screen.innerHTML = ''; return; }
+    const on = p === 'title' || p === 'paused' || p === 'tribunal'; screen.hidden = !on;
+    screen.className = `zb-screen on-${p === 'title' ? view : p}`; root.classList.toggle('zb-paused', p === 'paused');
+    if (p !== 'title' || !touched) tune?.stopTitle?.(); else tune?.playTitle?.();
+    const card = p === 'title' ? view : p, soft = p === 'paused' || shown === 'paused' || opts().motion === 'reduced'; if (card !== shown) { if (!soft && PAPER[shown] && (PAPER[card] || p === 'play')) tear(shown); shown = card; }
+    grain.hidden = !on || p === 'paused' || (p === 'title' && view === 'title'); document.body.classList.toggle('zb-poster', p === 'title' && view === 'title');
+    if (!on) { screen.innerHTML = ''; return; }
     if (p === 'title') {
       const touch = matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)').matches;
-      screen.innerHTML = `<div class="zb-form">${head('Work order 12')}<h1>Zapovia Blackout</h1><div class="zb-cols"><div>
-        <div class="zb-field"><span class="zb-cap">Complaint</span>Flat 12 has no light.</div>
-        <div class="zb-field"><span class="zb-cap">Since</span>Tuesday. He did not say which.</div>
-        <div class="zb-field"><span class="zb-cap">Electrician sent</span>Gennady. Others were busy.</div>
-        <div class="zb-field"><span class="zb-cap">Regulation 40</span>One measure per full 100 volts, before touching.</div></div>
-        <ul class="zb-list"><li><kbd>A</kbd><kbd>D</kbd> hold to lift a leg, release to step</li><li><kbd>Left</kbd><kbd>Right</kbd> mouse: his hands</li><li><kbd>W</kbd> bow <kbd>S</kbd> lean back</li><li><kbd>V</kbd> bodycam <kbd>Esc</kbd> pause <kbd>R</kbd> restart</li></ul></div>
-        ${touch ? '<p><b>This version needs a keyboard and mouse.</b> Phones come later.</p>' : ''}
-        <div class="zb-btns">${ACT('start', 'Accept the job', true)}${ACT('settings', settingsOpen ? 'Hide settings' : 'Settings')}</div>${settingsOpen ? settingsHtml() : ''}${foot}</div>`;
-    } else if (p === 'paused') {
-      screen.innerHTML = `<div class="zb-form small">${head('Form 9: work suspended')}<h2>Gennady is thinking</h2>
-        <div class="zb-btns">${ACT('resume', 'Resume', true)}${ACT('restart', 'Restart')}${ACT('report', 'Save report')}</div>${saved ? `<p class="zb-foot">${saved}</p>` : ''}${settingsHtml()}${foot}</div>`;
-    } else if (result) {
-      const s = chargeSheet(result), t = Math.round(result.time), clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
-      screen.innerHTML = `<div class="zb-form">${head('Tribunal of minor and other damages')}<h2>${esc(s.title)}</h2>
-        <div class="zb-stamp${result.won ? ' pass' : ''}">${result.won ? 'Light: yes' : 'Detained'}<small>${result.won ? 'manner: regrettable' : 'still explaining'}</small></div>
-        <p class="zb-foot">Time ${clock}. Flats lit ${result.flatsLit.length} of ${FLATS.length}. Falls ${result.falls}. Shocks ${result.shocks}.</p>
-        <table class="zb-bill">${s.items.map((i) => `<tr><td>${esc(i.text)}</td><td>${i.fine}</td></tr>`).join('')}<tr><td>Total owed to the Department</td><td>${s.total}</td></tr></table>
-        <p><b>Verdict.</b> ${esc(s.verdict)}<br><b>Gennady's statement.</b> "${esc(s.statement)}"</p>
-        <div class="zb-btns">${ACT('restart', 'Take the job again', true)}${ACT('report', 'Save report')}</div>${saved ? `<p class="zb-foot">${saved}</p>` : ''}${foot}</div>`;
+      screen.innerHTML = view === 'brief' ? page.brief(dev(), best) : view === 'how' ? page.how(dev()) : view === 'settings' ? page.options(opts()) : view === 'credits' ? page.credits() : page.title(best, touch);
+    } else if (p === 'paused') screen.innerHTML = page.pause(opts(), dev(), job(c).title, saved);
+    else if (result) screen.innerHTML = page.results(result, before, saved);
+    screen.scrollTop = scroll;
+    const f = (wasPick && screen.querySelector<HTMLElement>(wasPick)) || (was && screen.querySelector<HTMLElement>(`[data-act="${was}"]`)) || screen.querySelector<HTMLElement>('.go'); f?.focus({ preventScroll: true });
+  }
+  const go = (v: typeof view) => { view = v; saved = ''; paint(); };
+
+  const place = (e: HTMLElement, p: Vec3, w: number, h: number): boolean => {
+    const at = project(c, p); show(e, !!at); if (!at) return false;
+    const x = Math.max(12, Math.min(w - 12, ((at[0] + 1) / 2) * w)), y = Math.max(12, Math.min(h - 12, ((1 - at[1]) / 2) * h)); e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; cls(e, 'flip', x > w * 0.72); return true;
+  };
+  /** what each hand is doing, said at the place where it happens */
+  function hands(w: number, h: number, playing: boolean): void {
+    const hero = c.hero as HeroX; let busy = false;
+    for (const s of SIDES) {
+      const e = E[`mark${s}`]!, k = s === 'L' ? 'Q' : 'E', t = playing && !hero.fallen ? hero.target?.(s) : null, tag = e.lastElementChild as HTMLElement, held = hero.held(s);
+      if (t?.id) { busy = true; if (place(e, t.point, w, h)) { cls(e, 'ready', t.ready); cls(e, 'held', false); html(tag, `${cap(k)}${esc(t.label)}${t.far ? '<small>a step closer</small>' : ''}`); } }
+      else if (playing && held && age[s] < 3.5) { const l = c.world.interactables.get(held)?.label ?? ''; if (place(e, hero.hand(s), w, h)) { cls(e, 'ready', false); cls(e, 'held', true); html(tag, `${cap(k)}let go${l ? `<small>${esc(l)}</small>` : ''}`); } }
+      else show(e, false);
     }
-    (screen.querySelector<HTMLElement>(`[data-act="${was}"]`) ?? screen.querySelector<HTMLElement>('.go'))?.focus({ preventScroll: true });
+    const v = playing && !busy && !hero.fallen ? hero.hover?.() : null, e = E.hover!;
+    if (v && !(hero.held('L') && hero.held('R')) && place(e, v.point, w, h)) { cls(e, 'dim', v.far); html(e.lastElementChild as HTMLElement, `${v.far ? '' : hero.held('L') ? cap('E') : hero.held('R') ? cap('Q') : cap('Q') + cap('E')}${esc(v.label)}${v.far ? '<small>too far</small>' : ''}`); } else show(e, false);
   }
-  function mark(side: 'L' | 'R', w: number, h: number): void {
-    const e = side === 'L' ? E.markL! : E.markR!, hero = c.hero as HeroX, t = c.state.phase === 'play' ? hero.target?.(side) : null, at = t?.id ? project(c, t.point) : null;
-    show(e, !!at); if (!t || !at) return;
-    const x = ((at[0] + 1) / 2) * w, y = ((1 - at[1]) / 2) * h;
-    e.style.transform = `translate(${x}px,${y}px)`; e.classList.toggle('ready', t.ready); e.classList.toggle('flip', x > w * 0.72);
-    html(e.lastElementChild as HTMLElement, esc(t.ready ? `${t.label}: got it` : t.far ? `${t.label}: step closer` : t.label));
-  }
-  const clean = () => {
-    sayT = refuseT = steps = grabs = lit = 0; wasLit = false; holdT = viewT = -1; result = null; saved = ''; open.clear(); used.clear();
-    hud.querySelectorAll<HTMLElement>('.zb-key').forEach((k) => { k.hidden = false; k.classList.remove('done'); });
-    for (const n of ['say', 'refuse', 'alert', 'up', 'markL', 'markR']) show(E[n]!, false);
-  };
+
   const click = (e: Event) => {
-    const a = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
-    if (a === 'start') actions.start(); else if (a === 'resume') actions.resume(); else if (a === 'restart') actions.restart();
-    else if (a === 'settings') { settingsOpen = !settingsOpen; paint(); }
-    else if (a === 'report') { downloadReport(actions.report()); saved = 'Report saved to your downloads.'; paint(); }
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-act],[data-pick]'); if (!t) return; const a = t.dataset.act;
+    if (t.dataset.pick) { set(t.dataset.pick, t.dataset.v!); t.parentElement!.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === t))); return; }
+    if (a === 'start') { view = 'title'; actions.start(); } else if (a === 'resume') actions.resume(); else if (a === 'restart') actions.restart();
+    else if (a === 'brief' || a === 'how' || a === 'settings' || a === 'credits') go(a); else if (a === 'home') go('title');
+    else if (a === 'leave') { view = 'title'; c.state.phase = 'title'; c.bus.emit('game:phase', { phase: 'title' }); }
+    else if (a === 'device') { forced = dev().pointer === 'trackpad' ? 'mouse' : 'trackpad'; paint(); }
+    else if (a === 'film') dispatchEvent(new Event('zapovia:film'));
+    else if (a === 'report') { downloadReport(actions.report()); saved = 'Saved to your downloads.'; paint(); }
   };
-  const change = (e: Event) => {
-    const i = e.target as HTMLInputElement, k = i.dataset.set as keyof Settings | undefined, s = c.settings; if (!k) return;
-    if (k === 'volume' || k === 'mouse') s[k] = Number(i.value); else if (k === 'quality') s.quality = i.value as Settings['quality'];
-    else if (k === 'motion') { s.motion = i.checked ? 'reduced' : 'full'; root.classList.toggle('zb-calm', i.checked); } else if (k === 'flashes') s.flashes = !i.checked;
-    try { localStorage.setItem(LS, JSON.stringify(s)); } catch { /* private window */ }
-    if (e.type === 'change') i.blur(); // so Esc and R reach the game again
+  function set(k: string, v: string | number): void {
+    const s = opts(), n = Number(v);
+    if (k === 'quality') s.quality = v as Settings['quality']; else if (k === 'flashes') s.flashes = v === '1'; else if (k === 'hands') s.hands = v as SettingsX['hands'];
+    else if (k === 'shake') { s.shake = n; s.motion = n < 0.3 ? 'reduced' : 'full'; } else if (['volume', 'mouse', 'voices', 'sounds', 'music', 'subs'].includes(k)) (s as unknown as Record<string, number>)[k] = n;
+    apply(); write(LS, s);
+  }
+  const input = (e: Event) => { const i = e.target as HTMLInputElement; if (!i.dataset.set) return; i.style.setProperty('--v', `${((+i.value - +i.min) / (+i.max - +i.min)) * 100}%`); set(i.dataset.set, i.value); if (e.type === 'change') i.blur(); /* so Esc and R reach the game again */ };
+  const NAME: Record<string, string> = { Escape: 'Esc' }, light = (e: KeyboardEvent, on: boolean) => { // the drawn keys move with the real ones
+    const k = NAME[e.code] ?? (e.code.startsWith('Key') ? e.code.slice(3) : ''); if (!k) return; on ? down.add(k) : down.delete(k); root.querySelectorAll(`[data-key="${k}"]`).forEach((x) => x.classList.toggle('on', on));
+  };
+  const kd = (e: KeyboardEvent) => { light(e, true); wake(); if (e.code === 'Escape' && c.state.phase === 'title' && view !== 'title') go('title'); }, ku = (e: KeyboardEvent) => light(e, false);
+  const wake = () => { if (touched) return; touched = true; if (c.state.phase === 'title') setTimeout(() => { if (c.state.phase === 'title') tune?.playTitle?.(); }, 60); };
+  const file = (r: ResultX) => {
+    before = best; const total = chargeSheet(r).total, got = (r.stamps ?? []).filter((x) => x.got).map((x) => x.id), b: Best = best ? { ...best } : { time: 0, total: 0, stamps: [], wins: 0, tries: 0 };
+    b.tries++; if (r.won) { if (!b.wins || r.time < b.time) { b.time = r.time; b.total = total; } b.wins++; } b.stamps = [...new Set([...b.stamps, ...got])]; best = b; write(FILE, b);
   };
 
   return {
     name: 'ui',
     init(ctx) {
-      c = ctx; const s = c.settings;
-      if (matchMedia('(prefers-reduced-motion:reduce)').matches) { s.motion = 'reduced'; s.flashes = false; }
-      try {
-        const o = JSON.parse(localStorage.getItem(LS) ?? '{}') as Partial<Settings>;
-        if (typeof o.volume === 'number') s.volume = Math.min(1, Math.max(0, o.volume)); if (typeof o.mouse === 'number') s.mouse = Math.min(2, Math.max(1, o.mouse));
-        if (o.quality && ['auto', 'high', 'medium', 'low'].includes(o.quality)) s.quality = o.quality; if (o.motion === 'full' || o.motion === 'reduced') s.motion = o.motion; if (typeof o.flashes === 'boolean') s.flashes = o.flashes;
-      } catch { /* bad or blocked storage */ }
-      screen.addEventListener('click', click); screen.addEventListener('input', change); screen.addEventListener('change', change);
+      c = ctx; const s = opts();
+      if (matchMedia('(prefers-reduced-motion:reduce)').matches) { s.motion = 'reduced'; s.shake = 0; s.flashes = false; }
+      const o = read<Record<string, unknown>>(LS) ?? {}, num = (k: 'volume' | 'mouse' | 'voices' | 'sounds' | 'music' | 'shake' | 'subs', a: number, b: number) => { const v = o[k]; if (typeof v === 'number' && Number.isFinite(v)) s[k] = Math.min(b, Math.max(a, v)); };
+      num('volume', 0, 1); num('mouse', 1, 2); num('voices', 0, 1); num('sounds', 0, 1); num('music', 0, 1); num('shake', 0, 1); num('subs', 1, 1.5);
+      if (['auto', 'high', 'medium', 'low'].includes(String(o.quality))) s.quality = o.quality as Settings['quality']; if (o.motion === 'full' || o.motion === 'reduced') s.motion = o.motion; if (typeof o.flashes === 'boolean') s.flashes = o.flashes; if (o.hands === 'auto' || o.hands === 'latch' || o.hands === 'hold') s.hands = o.hands;
+      const b0 = read<Best>(FILE); if (b0 && Array.isArray(b0.stamps) && typeof b0.tries === 'number') best = b0;
+      void import('../audio/index').then((m) => { tune = m as unknown as Tune; }).catch(() => { /* silent title */ });
+      screen.addEventListener('click', click); screen.addEventListener('input', input); screen.addEventListener('change', input);
+      addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('pointerdown', wake); addEventListener('zapovia:open', paint);
       const b = c.bus;
       off = [
+        () => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('pointerdown', wake); removeEventListener('zapovia:open', paint); },
         b.on('game:phase', () => { saved = ''; paint(); }),
-        b.on('result', (r) => { result = r; }),
-        b.on('hero:step', () => { if (++steps >= 4) use('walk'); }),
-        b.on('hero:grab', () => { if (++grabs >= 2) use('reach'); }),
-        b.on('hero:release', () => use('drop')),
-        b.on('hero:drink', () => use('drink')), b.on('hero:tea', () => use('drink')),
-        b.on('section:open', (e) => { open.add(e.section); refuseT = 0; }),
+        b.on('result', (r) => { result = r; file(r); }),
+        b.on('hero:step', (e) => coach.step(e.side)),
+        b.on('hero:grab', (e) => { age[e.side] = 0; coach.grab(); }), b.on('hero:release', () => coach.drop()),
+        b.on('hero:drink', () => again(E.volts!, 'bump')),
+        b.on('section:open', () => { refuseT = 0; }),
         b.on('section:refused', (e) => {
-          const [name, v] = SECTION[e.section];
-          html(E.refuse!, `<span class="zb-cap">Refusal, Regulation 40</span><b>${name}: ${v} V</b>You are insulated to ${c.state.measures * 100} V. Still owed: ${e.owed} ${e.owed === 1 ? 'measure' : 'measures'}.`); refuseT = 5;
+          const [name, v] = SECTION[e.section]; if (refuseT <= 0) again(E.refuse!, 'thump');
+          html(E.refuse!, `<b>Refused</b><p>${name} is ${v} V.<br>He is insulated to ${c.state.measures * 100} V.</p><small>Regulation 40. Owed: ${e.owed} ${e.owed === 1 ? 'measure' : 'measures'}</small>`); refuseT = 4.5;
         }),
         b.on('subtitle', (e) => {
           const name = (e as typeof e & { name?: string }).name ?? NAMES[e.who];
-          E.say!.className = `zb-say ${e.who}${e.heard ? ' heard' : ''}`;
-          html(E.say!, e.heard ? `<small>${esc(name)}, as he hears it</small><b>${esc(e.heard)}</b><p><u>Really said:</u> ${esc(e.truth)}</p>` : `<small>${esc(name)}</small><b>${esc(e.truth)}</b>`);
-          sayT = e.sec;
+          E.say!.className = `zb-say ${e.who}${e.heard ? ' heard' : ''}${sayUp ? ' high' : ''}`;
+          html(E.say!, e.heard ? `<small>${esc(name)}, as he hears it</small><b>${esc(e.heard)}</b><p><u>Really</u> ${esc(e.truth)}</p>` : `<small>${esc(name)}</small><b>${esc(e.truth)}</b>`); again(E.say!, 'in'); sayT = e.sec;
         }),
         b.on('police', (e) => { holdT = e.state === 'holding' ? 0 : -1; }),
       ];
       paint();
     },
-    reset: clean,
+    reset() {
+      sayT = refuseT = lit = goalT = heat = 0; holdT = -1; goalId = ''; result = null; saved = ''; sayUp = false; age.L = age.R = 99; coach.reset(!!best?.tries);
+      for (const n of ['say', 'refuse', 'alert', 'up', 'markL', 'markR', 'hover', 'arrow', 'coach']) show(E[n]!, false);
+    },
     fixed(dt) {
       if (c.state.phase !== 'play') return;
-      const p = c.circuit.flatPowered('f12'); lit = p ? lit + dt : 0; if (p) wasLit = true;
-      if (holdT >= 0) holdT += dt; refuseT -= dt; sayT -= dt;
-      if (c.input.bow || c.input.lean) use('bow'); if (c.state.camera === 'bodycam') use('view');
+      lit = c.circuit.flatPowered('f12') ? lit + dt : 0; if (holdT >= 0) holdT += dt; refuseT -= dt; sayT -= dt; goalT += dt; age.L += dt; age.R += dt; coach.fixed(dt);
     },
     frame() {
       if (hud.hidden) return;
-      const w = hud.clientWidth, h = hud.clientHeight, m = c.state.measures, playing = c.state.phase === 'play', hero = c.hero as HeroX;
-      const [g, t] = objective(); html(E.goal!, g); html(E.tip!, t); show(E.passbar!, lit > 0); E.pass!.style.width = `${Math.min(100, lit * 10)}%`;
-      html(E.volts!, `${m * 100} V`);
-      for (let i = 0; i < 4; i++) { E.scale!.children[i]!.classList.toggle('on', m > i); E.scale!.children[i + 4]!.classList.toggle('ok', m > i); }
-      const heat = Math.max(0, Math.min(5, Math.round(c.npc.heat()))); if (E.anger!.dataset.n !== String(heat)) { E.anger!.dataset.n = String(heat); E.anger!.querySelectorAll('.zb-steps span').forEach((x, i) => x.classList.toggle('on', i < heat)); }
-      html(E.mood!, ANGER[heat]!);
-      show(E.dot!, playing); E.dot!.style.transform = `translate(${((c.input.aim[0] + 1) / 2) * w}px,${((1 - c.input.aim[1]) / 2) * h}px)`;
-      const has = [hero.held('L'), hero.held('R')];
-      for (const [k, on] of [['drop', !!(has[0] || has[1])], ['drink', has.some((i) => i === 'bottle' || i === 'glass' || i === 'tea')]] as const) if (!used.has(k)) show(keys[k]!, on);
-      // the lesser keys take their turn, so the list never covers the floor he walks on
-      const time = c.state.time; if (!used.has('bow')) show(keys.bow!, time > 20 && time < 45);
-      if (!used.has('view')) { if (open.has('door') && viewT < 0) viewT = time; show(keys.view!, viewT >= 0 && time - viewT < 25); }
-      mark('L', w, h); mark('R', w, h); show(E.phone!, c.state.cut === 'phone');
-      const down = playing && c.hero.fallen; show(E.up!, down);
-      if (down) { const n = hero.rise?.done ?? 0; html(E.up!, `<span class="zb-cap">Get up</span><br><kbd${n % 2 ? '' : ' class="now"'}>A</kbd>, then <kbd${n % 2 ? ' class="now"' : ''}>D</kbd>${hero.rise ? ` <small>${Math.min(n, hero.rise.need)}/${hero.rise.need}</small>` : ''}`); }
-      show(E.refuse!, playing && refuseT > 0); show(E.say!, sayT > 0 && (playing || c.state.phase === 'won' || c.state.phase === 'lost'));
-      const end = c.state.phase === 'won' ? 'Flat 12 has light!<small>The committee is on its way.</small>' : c.state.phase === 'lost' ? 'Held for questioning<small>He is still explaining.</small>' : '';
-      show(E.alert!, !!end || holdT >= 0); E.alert!.classList.toggle('good', c.state.phase === 'won'); if (end) html(E.alert!, end); else if (holdT >= 0) html(E.alert!, `He has you! Walk away!<small>Three seconds and it is over</small><div class="zb-bar"><span style="width:${Math.min(100, Math.round(holdT * 20) / 0.6)}%"></span></div>`);
+      const w = hud.clientWidth, h = hud.clientHeight, m = c.state.measures, playing = c.state.phase === 'play', hero = c.hero as HeroX, j = job(c);
+      // one goal at a time: the old one is stamped, the new one slides in, the advice folds away once read
+      if (j.id !== goalId) { if (goalId) again(E.job!, 'new'); goalId = j.id; goalT = 0; }
+      html(E.act!, ['', 'Work order 12', 'Regulation 40', 'The repair', 'Everyone is up', 'Last minutes'][j.act] ?? 'Work order 12'); html(E.goal!, esc(lit > 0 && playing ? `Keep it lit: ${Math.max(0, Math.ceil(10 - lit))}` : j.title));
+      const tip = j.plain ?? j.tip; html(E.tip!, esc(tip)); cls(E.job!, 'shut', !tip || (goalT > 14 && j.stall < 25 && !j.plain));
+      show(E.passbar!, lit > 0); if (lit > 0) E.pass!.style.width = `${Math.min(100, lit * 10).toFixed(1)}%`;
+      if (html(E.v!, `${m * 100} V`)) E.volts!.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', m > i));
+      const now = Math.max(0, Math.min(5, Math.round(c.npc.heat()))); if (now !== heat || !cache.has(E.mood!)) { if (now > heat) again(E.anger!, 'bump'); heat = now; html(E.mood!, ANGER[heat]!); E.anger!.dataset.n = String(heat); E.anger!.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', i < heat)); }
+      show(E.dot!, playing); E.dot!.style.transform = `translate(${(((c.input.aim[0] + 1) / 2) * w).toFixed(1)}px,${(((1 - c.input.aim[1]) / 2) * h).toFixed(1)}px)`;
+      hands(w, h, playing);
+      const goal = playing && j.highlight ? c.world.interactables.get(j.highlight) : null; if (goal) place(E.arrow!, goal.gripPoint(), w, h); else show(E.arrow!, false);
+      const say = playing ? coach.say : ''; show(E.coach!, !!say); if (say) { if (html(E.coach!, say)) for (const k of down) E.coach!.querySelectorAll(`[data-key="${k}"]`).forEach((x) => x.classList.add('on')); cls(E.coach!, 'good', coach.done); }
+      show(E.phone!, c.state.cut === 'phone');
+      const fell = playing && hero.fallen; show(E.up!, fell);
+      if (fell) { const n = hero.rise?.done ?? 0, need = hero.rise?.need ?? 2; html(E.up!, `<b>Up</b>${Array.from({ length: need }, (_, i) => cap(i % 2 ? 'D' : 'A', i < n ? 'was' : i === n ? 'now' : '')).join('')}`); }
+      show(E.refuse!, playing && refuseT > 0);
+      const talk = sayT > 0 && (playing || c.state.phase === 'won' || c.state.phase === 'lost'); show(E.say!, talk);
+      if (talk) { // words move to the top while his hands are down where they would stand
+        const low = SIDES.some((s) => { const p = project(c, hero.hand(s)); return !!p && p[1] < (sayUp ? -0.3 : -0.42) && Math.abs(p[0]) < 0.55 && p[1] > -1.05 && (!!hero.held(s) || !!hero.target?.(s)); });
+        if (low !== sayUp) { sayUp = low; cls(E.say!, 'high', low); }
+      }
+      const end = c.state.phase === 'won' ? '<b>Light!</b><small>The committee is on its way.</small>' : c.state.phase === 'lost' ? '<b>Detained</b><small>He is still explaining.</small>' : '';
+      show(E.alert!, !!end || (playing && holdT >= 0)); cls(E.alert!, 'good', c.state.phase === 'won'); if (end) html(E.alert!, end); else if (holdT >= 0) html(E.alert!, `<b>He has you!</b><small>Walk. Any direction.</small><div class="zb-bar"><span style="width:${Math.min(100, Math.round(holdT * 20) / 0.6)}%"></span></div>`);
     },
-    dispose() { off.forEach((f) => f()); style.remove(); hud.remove(); screen.remove(); },
+    dispose() { off.forEach((f) => f()); style.remove(); hud.remove(); screen.remove(); grain.remove(); wipe.remove(); document.body.classList.remove('zb-poster'); },
   };
 }

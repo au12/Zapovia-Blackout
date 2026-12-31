@@ -1,16 +1,20 @@
 /** Decides who speaks, when, and what he believes he heard. One voice at a time, with silences. */
 import type { Ctx, FlatId, Module, NpcId } from '../contract';
+import type { WorldX } from '../world';
+import { job } from '../rules/job';
+import { Bored } from './bored';
 import { GENNADY, poolFor, type Line, type Voice } from '../story/lines';
 
 /** 3 = must be heard, 2 = matters, 1 = chatter */
 const TOP = new Set(['arrive', 'reach', 'hold', 'shaken', 'called', 'haul', 'letgo', 'shield', 'caught', 'blackout']);
-const LOW = new Set(['mutter', 'curious', 'gossip', 'gossipback', 'candle', 'sulk', 'calm', 'drink', 'sneak', 'film', 'notes', 'thanks']);
+const LOW = new Set(['mutter', 'curious', 'gossip', 'gossipback', 'candle', 'sulk', 'calm', 'drink', 'sneak', 'film', 'notes', 'thanks', 'whisper', 'whisperback', 'comfort', 'comforted', 'toy', 'toyjoin', 'peek', 'bye', 'gasp']);
 const FLATS: FlatId[] = ['f11', 'f12', 'f13', 'f14', 'f16'];
 const GAP = 0.9, SAME = 4, WAIT = 2.5, RUN = 4, HUSH = 4.5, IDLE = 16;
 interface Want { who: Voice | 'hero'; key: string; rank: number; at: number; until: number }
 
-export function createComedy(): Module {
-  let c: Ctx, clock = 0, busy = 0, rank = 0, quiet = 0, run = 0, idle = 0, dark = false, lit = false, bows = 0, holding = false;
+export function createComedy(): Module & { readonly bored: { kind: string; t: number } | null } {
+  let c: Ctx, clock = 0, busy = 0, rank = 0, quiet = 0, run = 0, idle = 0, dark = false, lit = false, bows = 0, holding = false, hinted = '', rings: number[] = [], shouted = -99, toy = new Map<string, number>();
+  const boredom = new Bored();
   let wants: Want[] = [], said: string[] = [];
   const text = (l: unknown) => String(Array.isArray(l) ? l[0] : l);
   const bags = new Map<string, number[]>(), last = new Map<string, number>(), off: (() => void)[] = [], recent = new Map<string, number>();
@@ -53,15 +57,41 @@ export function createComedy(): Module {
     else if (who !== 'hero' && w.rank === 2 && c.rng() < 0.3) ask('hero', heard ? 'reply' : 'sober', 1, sec);
     return true;
   }
-  const clean = () => { clock = busy = rank = quiet = run = idle = bows = 0; dark = lit = holding = false; wants = []; said = []; bags.clear(); last.clear(); recent.clear(); };
+  const clean = () => { clock = busy = rank = quiet = run = idle = bows = 0; dark = lit = holding = false; hinted = ''; rings = []; shouted = -99; toy.clear(); boredom.stop(); wants = []; said = []; bags.clear(); last.clear(); recent.clear(); };
 
+  /** a toy speaks when it has not spoken lately; `near` picks a neighbor to answer */
+  function plays(key: string, every: number, rank = 1, delay = 0.4, answer?: string): void {
+    if (clock - (toy.get(key) ?? -99) < every) return; toy.set(key, clock); ask('hero', key, rank, delay);
+    if (answer) { const h = c.hero.pelvis(), n = c.npc.list().filter((v) => v.id !== 'officer' && v.visible).sort((a, b) => Math.hypot(a.pos[0] - h[0], a.pos[2] - h[2]) - Math.hypot(b.pos[0] - h[0], b.pos[2] - h[2]))[0]; if (n) ask(n.id, answer, 1, delay + 2.2); }
+  }
+  function used(id: string): void {
+    if (id.startsWith('bell-')) {
+      rings = rings.filter((t) => clock - t < 20); rings.push(clock); const f = id.slice(5), who = ({ f11: 'valya', f12: 'tikhon', f13: 'olga', f14: 'professor' } as Record<string, Voice>)[f];
+      if (f === 'dead') { if (job(c).act === 1) { ask('hero', 'belldead', 3, 0.5); ask('tikhon', 'order', 3, 3); } else plays('belldead', 20); }
+      else if (who && who !== 'professor') ask(who, rings.length >= 3 ? 'bellagain' : 'bell', 2, 0.9);
+      return;
+    }
+    switch (id) {
+      case 'sign': return ask('hero', 'sign', 3, 0.4); case 'found-live': return ask('hero', 'foundlive', 3, 0.3); case 'found-fault': return ask('hero', 'foundfault', 3, 0.3);
+      case 'mailbox': return plays('mail', 1.5, 2, 0.5); case 'letter-found': return ask('hero', 'letterfound', 3, 3.4); case 'letter': ask('hero', 'letter', 2, 3); return ask('tikhon', 'letter', 3, 0.6);
+      case 'calendar': return plays('calendar', 1.5, 2); case 'housephone': return plays('housephone', 3, 2, 0.1);
+      case 'chute': return plays('chute', 8, 1, 0.3); case 'chute-crash': return plays('chutecrash', 12, 1, 0.8, 'chute'); case 'pram-stairs': return plays('pramstairs', 6, 2, 2.6, 'chute');
+      case 'polisher': return plays('polisher', 14, 2, 0.8, 'polisher'); case 'polisher-off': return plays('polisheroff', 25);
+      case 'accordion': return plays('accordion', 14, 1, 0.8, 'music'); case 'accordion-song': return ask('hero', 'song', 3, 0.3);
+      case 'cat': return plays('cat', 20, 1, 1); case 'cat-leap': return plays('catleap', 6, 2, 0.8, 'cat');
+      case 'ushanka': case 'lampshade': case 'bucket': if (id !== 'bucket' || (c.world as WorldX).hats.includes('bucket')) plays('hat', 10, 2, 0.6, 'hat'); return; case 'three-hats': return ask('hero', 'threehats', 3, 1);
+      case 'switch-landing': return plays('switch', 12, 1, 0.4, 'lights'); case 'duel-won': return ask('hero', 'duelwon', 3, 0.5); case 'switch-dead': return plays('switchdead', 15); case 'stair-button': return plays('stair', 30);
+      case 'tape-bell': return plays('tapebell', 10, 2); case 'trick-shot': return plays('trickshot', 10, 2, 0.6);
+      case 'radio': { const n = (c.world as WorldX).station; if (n) c.bus.emit('subtitle', { who: 'hero', truth: GENNADY.radio![n - 1]!, sec: 2.4 }); return; }
+    }
+  }
   return {
     name: 'comedy',
     init(ctx) {
-      c = ctx; const b = c.bus;
+      c = ctx; boredom.init(c, (kind, key, delay) => ask('hero', key, 1, delay)); const b = c.bus;
       const once: Record<string, string> = { fork: 'fork', pan: 'pan', sausage: 'sausage', tape: 'tape' };
       off.push(
-        b.on('npc:bark', (e) => ask(e.npc, e.trigger, TOP.has(e.trigger) ? 3 : LOW.has(e.trigger) ? 1 : 2)),
+        b.on('npc:bark', (e) => { if (e.anger > 0.35) shouted = clock; ask(e.npc, e.trigger, TOP.has(e.trigger) ? 3 : LOW.has(e.trigger) ? 1 : 2); }),
         b.on('game:phase', (e) => {
           if (e.phase === 'play' && c.state.time === 0) ask('hero', 'start', 3, 1);
           if (e.phase === 'won' || e.phase === 'lost') { wants = []; busy = quiet = 0; ask('hero', e.phase, 3, 0.8); }
@@ -71,7 +101,7 @@ export function createComedy(): Module {
         b.on('hero:drink', () => ask('hero', 'drink', 2, 0.6)), b.on('hero:tea', () => ask('hero', 'tea', 2, 0.6)),
         b.on('hero:bow', () => { if (bows++ % 3 === 0) ask('hero', 'bow', 2, 0.5); }),
         b.on('hero:grab', (e) => { const k = once[e.id]; if (k) ask('hero', k, 1, 0.4); else if (c.world.interactables.get(e.id)?.owner && c.rng() < 0.4) ask('hero', 'grab', 1, 0.4); }),
-        b.on('prop:use', (e) => { if (e.id === 'colander' && e.by === 'hero') ask('hero', 'colander', 2, 0.4); }),
+        b.on('prop:use', (e) => { if (e.id === 'bulb-f12') ask('tikhon', 'bulb', 2, 0.5); if (e.id === 'switch-landing' && e.by === 'olga') { if (clock - (toy.get('lights') ?? -99) > 6) { toy.set('lights', clock); ask('olga', 'lights', 2, 0.2); } } if (e.by !== 'hero') return; if (e.id === 'colander') ask('hero', 'colander', 2, 0.4); used(e.id); }),
         b.on('prop:break', () => ask('hero', 'break', 1, 1.4)), b.on('spark', (e) => { if (e.power > 0.3 && c.rng() < 0.35) ask('hero', 'spark', 1, 0.7); }),
         b.on('section:refused', () => ask('hero', 'refused', 2, 0.5)), b.on('section:open', () => ask('hero', 'open', 2, 0.6)),
         b.on('terminal:connect', () => { if (c.state.time < 1) return; ask('hero', 'connect', 2, 0.5); if (c.rng() < 0.35) ask('professor', 'connect', 2, 3); }),
@@ -87,8 +117,10 @@ export function createComedy(): Module {
         // everything goes dark: nobody says anything for a moment, then everybody does
         if (out && !dark) { quiet = Math.max(quiet, clock + 1.6); wants = wants.filter((w) => w.key === 'blackout'); for (const w of wants) w.until += 2; ask('hero', 'blackout', 3, 1.7); ask('professor', 'blackout', 2, 5); }
         if (on && !lit) { ask('hero', 'lit', 3, 0.8); if (c.rng() < 0.5) ask('professor', 'lit', 2, 4); }
+        const j = job(c); if (j.stall > 30 && hinted !== j.id && !c.hero.fallen) { hinted = j.id; ask('hero', `hint_${j.id}`, 2, 0); } else if (j.stall < 1 && hinted === j.id) hinted = '';
+        boredom.step(dt, clock - shouted < 6 || busy > clock && rank > 1);
         dark = out; lit = on; idle += dt;
-        if (idle > IDLE && !c.hero.fallen) { idle = -c.rng() * 8; ask('hero', 'idle', 1); }
+        if (idle > IDLE && !c.hero.fallen && !boredom.now) { idle = -c.rng() * 8; ask('hero', 'idle', 1); }
       }
       if (!wants.length) return;
       wants = wants.filter((w) => w.until > clock);
@@ -102,6 +134,7 @@ export function createComedy(): Module {
       const free = clock >= quiet || (best.rank === 3 && clock >= busy + 0.2 && !dark), cut = best.rank === 3 && rank < 3 && clock < busy && busy - clock > 0.5 && clock - (last.get(best.who) ?? -99) > 1;
       if (free || cut) { wants.splice(wants.indexOf(best), 1); speak(best); }
     },
+    get bored() { return boredom.now; },
     dispose() { off.forEach((f) => f()); },
   };
 }

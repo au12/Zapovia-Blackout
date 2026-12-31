@@ -25,11 +25,14 @@ export class Kit {
   }
   drop(id: string): void { this.items.delete(id); this.held.delete(id); }
   byHero(id: string): Side | null { const h = this.held.get(id); return h?.by === 'hero' ? h.side : null; }
+  private pressed = new Map<string, number>();
+  /** a button answers once per press: the hand may close on it twice */
+  once(id: string): boolean { const t = this.c.state.time, ok = t - (this.pressed.get(id) ?? -9) > 0.7; if (ok) this.pressed.set(id, t); return ok; }
   /** open the hero's hand if it holds this. Never from inside onGrab: use `next`. */
   letGo(id: string): void { for (const s of ['L', 'R'] as Side[]) if (this.c.hero.held(s) === id) this.c.hero.release(s); }
   next(f: () => void): void { this.later.push(f); }
   flush(): void { const l = this.later; this.later = []; for (const f of l) f(); }
-  clear(): void { this.later = []; this.held.clear(); }
+  clear(): void { this.later = []; this.pressed.clear(); this.held.clear(); }
   /** a point given in body space, in the world */
   at(b: BodyId, p: Vec3): Vec3 { const o = this.sim.pos(b), r = qrot(this.sim.rot(b), p); return [o[0] + r[0], o[1] + r[1], o[2] + r[2]]; }
   bind(b: BodyId, m: () => THREE.Object3D): void { this.c.render?.bind(b, m()); }

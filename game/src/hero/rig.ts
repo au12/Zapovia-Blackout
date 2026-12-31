@@ -28,7 +28,7 @@ export async function heroRig(stage: Stage = 0, opts: { camera?: 'third' | 'body
   await hero.init(ctx); hero.reset!(); hero.setStage(stage); resetLens(ctx);
   const rig = {
     sim, ctx, input, hero: hero as HeroX, log, bus,
-    step(n = 1, each?: (i: number) => void) { for (let i = 0; i < n; i++) { each?.(i); ctx.state.time += DT; stepLens(ctx, DT); hero.fixed!(DT); sim.step(DT); } },
+    step(n = 1, each?: (i: number) => void) { for (let i = 0; i < n; i++) { each?.(i); ctx.state.time += DT; const { handL, handR } = input; stepLens(ctx, DT); hero.fixed!(DT); input.handL = handL; input.handR = handR; /* the core copies the input fresh each step */ sim.step(DT); } },
     /** put the cursor on a world point */
     look(p: Vec3) { const a = project(ctx, p); if (a) { input.aim[0] = Math.max(-1, Math.min(1, a[0])); input.aim[1] = Math.max(-1, Math.min(1, a[1])); } return a; },
     count: (k: string) => log.filter((l) => l.k === k).length,
