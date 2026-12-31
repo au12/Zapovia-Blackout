@@ -45,7 +45,7 @@ Built with `tools/art/people` (Blender, MPFB used as a tool only; no MPFB code i
 The language is invented: made-up words, no real sentences. Made offline with synthetic voices, then reshaped in pitch, length and roughness by our own script. No Piper code or model is part of the game, only finished audio.
 
 - Piper voice models (rhasspy/piper-voices on Hugging Face), each trained on a CC0 recording set from OHF-Voice/voice-datasets: `lili` (Valya, Olga, the dispatcher), `denis` (Tikhon), `darkman` (Gennady), `dimitar` (the officer), `dmitri` (the Professor)
-- The model cards say `lili` and `dmitri` were fine-tuned from a base voice trained on Hi-Fi TTS reader 92 (Cori Samuel), and `denis`, `darkman` and `dimitar` from a CC0 Flemish voice (rdh)
+- The model cards say `lili` and `dmitri` were fine-tuned from a base voice trained on Hi-Fi TTS reader 92 (Cori Samuel; dataset by Bakhturina, Lavrukhin, Ginsburg and Zhang, arXiv 2104.01497, CC BY 4.0), and `denis`, `darkman` and `dimitar` from a CC0 Flemish voice (rdh)
 - WORLD vocoder through pyworld, MIT (tool only)
 
 ## Sound and music

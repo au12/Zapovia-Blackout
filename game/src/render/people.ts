@@ -65,8 +65,8 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
       case 'cards:red': return hairMaterial(t_('strands'), 0x9c4a22, true);
       case 'hair:dark': return hairMaterial(t_('hair_dark'), 0x8d7a68, false);
       case 'hair:roll': return plain(0x7d3a1c, 0.5);
-      case 'suit': return new THREE.MeshStandardMaterial({ map: t_('suit'), normalMap: t_('suit_n'), color: 0x8f98a6, roughness: 0.93, vertexColors: true });
-      case 'jacket': return cloth(0x5a4030, 'cord', 11, 0.34, 0.95, { side: THREE.DoubleSide, sheen: 0.35 });
+      case 'suit': return new THREE.MeshStandardMaterial({ map: t_('suit'), normalMap: t_('suit_n'), color: 0x93897a, roughness: 0.93, vertexColors: true });
+      case 'jacket': return cloth(0x584030, 'twill', 13, 0.28, 0.93, { side: THREE.DoubleSide, sheen: 0.3, bump: 0.7 });
       case 'tie': return cloth(0x6b1a1e, 'twill', 12, 0.2, 0.6);
       case 'greatcoat': return cloth(0x59605a, 'wool', 9, 0.4, 0.98, { side: THREE.DoubleSide, sheen: 0.4, bump: 1 });
       case 'capcloth': return cloth(0x59605a, 'wool', 9, 0.35, 0.95, { sheen: 0.4 });

@@ -28,7 +28,7 @@ const parts = import.meta.glob(['./cast.ts', './props.ts']);
 const optional = async <T>(f: string): Promise<T | null> => { try { return parts[f] ? ((await parts[f]!()) as T) : null; } catch (e) { console.warn(`render: ${f}`, e); return null; } };
 
 /** `cap`: the most pixels per CSS pixel */
-const LEVELS = { high: { cap: 2, scale: 1, samples: 4, shadow: 4096 }, medium: { cap: 1.25, scale: 1, samples: 4, shadow: 2048 }, low: { cap: 1, scale: 0.7, samples: 0, shadow: 512 } } as const;
+const LEVELS = { high: { cap: 2, scale: 1, samples: 4, shadow: 4096 }, medium: { cap: 1.25, scale: 1, samples: 4, shadow: 2048 }, low: { cap: 1, scale: 0.8, samples: 0, shadow: 1024 } } as const;
 type Level = Tier;
 /** a free camera for test pictures (globalThis.__cam) */
 const flown = (f: { pos: Vec3; to: Vec3; fov: number }): CameraPose => { const F = new THREE.Vector3(...f.to).sub(new THREE.Vector3(...f.pos)).normalize(), R = F.clone().cross(new THREE.Vector3(0, 1, 0)).normalize(), U = R.clone().cross(F); return { pos: f.pos, forward: F.toArray() as Vec3, right: R.toArray() as Vec3, up: U.toArray() as Vec3, fov: f.fov, fisheye: 0 }; };
@@ -86,7 +86,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, l = LEVELS[level], dpr = Math.min(devicePixelRatio || 1, l.cap), k = auto ? Math.min(devicePixelRatio || 1, LADDER[auto.rung]!.scale) : dpr * l.scale;
     renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); post.size(Math.round(w * k), Math.round(h * k), l.samples, level === 'high' ? 1 : 0.8, level); mirror.size(Math.round(w * k * 0.5), Math.round(h * k * 0.5)); camera.aspect = wide.aspect = w / h; if (c) setAspect(c, w / h);
   };
-  const setLevel = (l: Level) => { if (l !== level || !lamp.shadow.map) { level = l; setTier(l); for (const s of [lamp, head]) { s.shadow.mapSize.setScalar(LEVELS[l].shadow); s.shadow.map?.depthTexture?.dispose(); s.shadow.map?.dispose(); s.shadow.map = null; } fresh = true; } size(); };
+  const setLevel = (l: Level) => { if (l !== level || !lamp.shadow.map) { level = l; setTier(l); for (const s of [lamp, head]) { s.shadow.mapSize.setScalar(LEVELS[l].shadow); s.shadow.map?.depthTexture?.dispose(); s.shadow.map?.dispose(); s.shadow.map = null; } const k = 4096 / LEVELS[l].shadow; lamp.shadow.bias = -0.0002 - 0.0002 * k; lamp.shadow.normalBias = 0.012 + 0.008 * k; fresh = true; } size(); };
   const gpu = () => { try { const g = renderer.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); return String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); } catch { return ''; } };
   const quality = () => { const ask = new URLSearchParams(location.search).get('quality') as Tier | null, q = ask ?? c.settings.quality; if (q !== 'auto') { auto = null; setLevel(q); return; } auto = new Adapt(firstRung(gpu()), LADDER.findIndex((r) => r.tier === 'high' && r.scale >= Math.min(2, devicePixelRatio || 1))); setLevel(LADDER[auto.rung]!.tier); };
   let wanted = '';
@@ -190,7 +190,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
       const outside = p.pos[2] > ROOM.maxZ - 0.05; land.south.visible = !outside; for (const s of f16) if (s) s.bone.matrixWorld.multiplyScalar(outside ? 0 : 1);
       carried(); lights(step); lend(step); sparks.frame(step); smoke.light.value.copy(warm).multiplyScalar(0.05 + 0.32 * bulb).addScalar(0.03 + head.intensity * 0.012 + flash.intensity * 0.05); smoke.frame(step); beacon(); hands();
       // one shadow map a frame at most: the lamp that matters gets the turns
-      if (frames % 40 === 0) light(); const hp = c.hero.chest().pos; v.set(hp[0], hp[1] - 0.1, hp[2]).applyMatrix4(m4.copy(camera.matrixWorld).invert()); uLight.uHero.value.set(v.x, v.y, v.z, fish ? 0 : 1);
+      if (frames % 40 === 0) light(); const hp = c.hero.chest().pos; v.set(hp[0], hp[1] - 0.1, hp[2]).applyMatrix4(m4.copy(camera.matrixWorld).invert()); uLight.uHero.value.set(v.x, v.y, v.z, fish || v.z > -0.8 ? 0 : 1);
       frames++; const l = power > 0.02 && (power > 0.5 ? frames % 2 === 0 : frames % 3 === 0); lamp.shadow.needsUpdate = fresh || l; head.shadow.needsUpdate = fresh || (!l && (power <= 0.5 || frames % 4 === 1)); fresh = false;
       renderer.info.reset(); const glossy = atLeast('high') && p.pos[1] > 0.1; uLight.uMirrorOn.value = glossy ? 1 : 0; if (glossy) { cast?.wide?.(true); const w = uLight.uHero.value.w; uLight.uHero.value.w = 0; mirror.draw(renderer, scene, camera); uLight.uHero.value.w = w; cast?.wide?.(false); }
       renderer.setRenderTarget(post.a); renderer.render(scene, camera);

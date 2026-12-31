@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import type { FirstPerson, HeroBody } from './herobody';
 
 /** `sleeve`: share of the upper arm left out; `near`: sleeve gone and sleeve whole, m from the lens; `trunk`: ends this far under the neck, null = no trunk; `press`: the chest stays this far behind the lens */
-export const FP = { sleeve: 0, near: [0.11, 0.18] as [number, number], trunk: 0.02 as number | null, press: 0.055 };
+export const FP = { sleeve: 0, near: [0.05, 0.09] as [number, number], trunk: 0.02 as number | null, press: 0.07 };
 const ARM = /upperarm|lowerarm|hand|thumb|index|middle|ring|pinky/, LEG = /thigh|calf|foot|ball|toe/, HEAD = /head|neck|jaw|eye/;
 
 /** Fades by distance from the lens, in the pattern of a screen door: no sorting, no blending. */
@@ -18,11 +18,11 @@ export function dissolve(m: THREE.Material): void {
   const was = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = function (s, r) {
     was.call(this, s, r); s.uniforms.uNearLens = lens.near; s.uniforms.uFront = lens.front; s.uniforms.uSpine = lens.spine;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float lensFade; varying vec4 vLens; uniform vec4 uFront; uniform vec3 uSpine;').replace('#include <project_vertex>', '#include <project_vertex>\n{ float over = dot(mvPosition.xyz, uFront.xyz) + uFront.w, h = abs(dot(mvPosition.xyz, uSpine)); mvPosition.xyz -= uFront.xyz * max(0., over) * (1. - smoothstep(0.24, 0.5, h)) * (1. - smoothstep(0.3, 0.9, lensFade)); gl_Position = projectionMatrix * mvPosition; }\nvLens = vec4(mvPosition.xyz, lensFade);');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float lensFade; varying vec4 vLens; uniform vec4 uFront; uniform vec3 uSpine;').replace('#include <project_vertex>', '#include <project_vertex>\n{ float over = dot(mvPosition.xyz, uFront.xyz) + uFront.w, h = abs(dot(mvPosition.xyz, uSpine)); mvPosition.xyz -= uFront.xyz * 0.9 * max(0., over) * (1. - smoothstep(0.24, 0.5, h)) * (1. - smoothstep(0.3, 0.9, lensFade)); gl_Position = projectionMatrix * mvPosition; }\nvLens = vec4(mvPosition.xyz, lensFade);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vLens; uniform vec2 uNearLens;')
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n{ float d = length(vLens.xyz), k = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (vLens.w > 0.3 && d < mix(uNearLens.x, uNearLens.y, k)) discard; }');
   };
-  m.customProgramCacheKey = function () { return `${key.call(this)}|lens2`; };
+  m.customProgramCacheKey = function () { return `${key.call(this)}|lens3`; };
 }
 
 export function firstPerson(body: HeroBody): FirstPerson {

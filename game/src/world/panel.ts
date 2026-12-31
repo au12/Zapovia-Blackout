@@ -30,6 +30,8 @@ export class Panel {
   covers: Cover[] = []; levers = new Map<string, Lever>(); ends = new Map<string, End>(); wedges = new Map<string, Wedge>(); taped = new Set<string>(); shown = new Set<string>();
   /** 0..~3, how bright the test lamp is */
   glow = 0; probe: string | null = null;
+  /** just opened: the hand that opened the cover must not close on what is behind it */
+  private fresh = 0;
   private tapeT = 0; private tapeAt: string | null = null; private cables: [Cable, () => Vec3, () => Vec3][] = []; private bridged = new Map<string, string>(); private studBody: BodyId; private holdT = new Map<string, number>(); private burst = new Map<string, number>();
 
   constructor(private readonly k: Kit, private readonly prop: (id: string) => { body: BodyId; def: PropDef } | undefined) {
@@ -93,12 +95,12 @@ export class Panel {
       onGrab: () => { if (e.lock) { this.k.sim.breakJoint(e.lock); e.lock = 0; } e.clamped = false; e.barred = e.at; e.t = 0; },
     });
     // right after it clamps, the same button release must not take it off again
-    Object.defineProperty(it, 'verbs', { get: () => (e.quiet || e.quietT > 0 ? ['use'] : ['grab']) });
+    Object.defineProperty(it, 'verbs', { get: () => (e.quiet || e.quietT > 0 || (this.fresh > 0 && !this.k.held.has(e.id)) ? ['use'] : ['grab']) });
   }
 
   /* ---- start and restart ---- */
   reset(): void {
-    const { sim, circuit } = this.k;
+    const { sim, circuit } = this.k; this.fresh = 0;
     for (const w of [...this.wedges.keys()]) this.unwedge(w);
     for (const [id] of this.bridged) circuit.link(`prop:${id}`, null); this.bridged.clear(); this.holdT.clear(); this.burst.clear();
     for (const s of this.taped) circuit.link(`tape:${s}`, null); this.taped.clear(); this.tapeT = 0; this.tapeAt = null; this.glow = 0; this.probe = null;
@@ -143,7 +145,7 @@ export class Panel {
       for (const l of this.levers.values()) if ((l.sw === 'main') === (c.section === 'main')) this.k.add({ id: l.id, label: l.label, body: l.body, verbs: ['grab'], catchRadius: 0.12, gripPoint: () => this.k.at(l.body, [0, 0, l.sw === 'main' ? 0.05 : 0.035]) });
       for (const e of this.ends.values()) if (e.id === 'wire-n0' ? c.section === 'main' : c.section === 'flats' && !e.id.startsWith('plug')) this.item(e);
     }
-    this.k.c.bus.emit('section:open', { section: c.section });
+    this.fresh = 1.3; this.k.c.bus.emit('section:open', { section: c.section });
   }
 
   /* ---- wire ends ---- */
@@ -288,6 +290,6 @@ export class Panel {
   }
   get tapeProgress(): number { return this.tapeT / P.tapeTime; }
 
-  step(dt: number): void { this.stepEnds(dt); this.stepLevers(dt); this.stepTape(dt); this.stepLamp(); }
+  step(dt: number): void { this.fresh = Math.max(0, this.fresh - dt); this.stepEnds(dt); this.stepLevers(dt); this.stepTape(dt); this.stepLamp(); }
   frame(): void { for (const [c, a, b] of this.cables) c.update(a(), b()); }
 }

@@ -212,7 +212,7 @@ export class HeroBody {
     this.onFall(this.pelvis(), this.peakFall);
   }
   /** the floor he stands on; once he is down his feet may be in the air, so the last good value counts */
-  private floorY(): number { if (this.mode === 'up') this.ground = Math.max(0, Math.min(this.st[14]!, this.st[27]!) - this.soleY); return this.ground; }
+  private floorY(): number { if (this.mode === 'up') for (const s of SIDES) if (this.legs[s].phase === 'stand' && this.grounded(s)) { const y = this.foot(s)[1] - this.soleY; if (y < this.ground + 0.02 || this.plan[s].pin) this.ground = clamp(y, 0, this.ground + 0.01); } return this.ground; }
   private updateMode(dt: number): void {
     this.modeT += dt;
     const h = this.st[1]! - Math.max(0, Math.min(0.5, this.floorY()));
@@ -557,6 +557,7 @@ export class HeroBody {
     // lying on his face or back the spine points where he will look (or away from it)
     const x = Math.hypot(f[0], f[2]) > 0.5 ? f : this.riseFront ? u : [-u[0], 0, -u[2]];
     this.headingNow = this.planted = Math.atan2(x[0]!, x[2]!);
+    const p = this.pelvis(), hit = this.sim.raycast([p[0], p[1] + 0.05, p[2]], [0, -1, 0], 2, ['hero']); this.ground = hit?.tag === 'floor' ? Math.max(0, hit.point[1]) : Math.min(this.ground, 0.02);
     this.riseK = 0; this.riseAt = this.pelvis(); this.riseFrom = this.pelvis(); this.riseFeet = { L: this.groundOf('L'), R: this.groundOf('R') }; this.riseFeet.L[1] = this.riseFeet.R[1] = this.floorY();
   }
   /** pelvis height above the floor, its pitch and the bend of the spine through the get-up */
