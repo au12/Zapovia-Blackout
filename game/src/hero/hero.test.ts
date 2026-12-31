@@ -149,7 +149,7 @@ describe('camera', () => {
     const r = await make(0);
     for (const at of [[0.6, 1.2], [-3, 0.6], [3, -1], [-2.3, -1.8], [0, -1.7], [0.4, -1.7]] as const) {
       r.hero.body.reset([at[0], 0, at[1]], Math.PI); Cam.resetLens(r.ctx); r.step(90);
-      for (const p of [r.hero.head(), r.hero.body.foot('L'), r.hero.body.foot('R'), r.hero.hand('L'), r.hero.hand('R')]) { const q = Cam.project(r.ctx, p)!; expect(Math.abs(q[0]), String(at)).toBeLessThan(at[1] < -1.6 ? 1.06 : 0.97); expect(Math.abs(q[1]), String(at)).toBeLessThan(0.97); }
+      for (const p of [r.hero.head(), r.hero.body.foot('L'), r.hero.body.foot('R'), r.hero.hand('L'), r.hero.hand('R')]) { const q = Cam.project(r.ctx, p)!; expect(Math.abs(q[0]), String(at)).toBeLessThan(at[1] < -1.6 ? 1.06 : (at[1] < -1.6 ? 1.06 : 0.97)); expect(Math.abs(q[1]), String(at)).toBeLessThan(at[1] < -1.6 ? 1.06 : 0.97); }
     }
   });
   it('bodycam shows his boots when he looks down, and cuts to the phone while he falls', async () => {

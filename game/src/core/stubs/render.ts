@@ -21,7 +21,7 @@ export function stubRender(canvas: HTMLCanvasElement): Module & RenderApi {
   };
   const tip = document.createElement('div');
   tip.style.cssText = 'position:fixed;left:16px;bottom:14px;font:15px/1.5 system-ui;color:#fff;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre';
-  tip.textContent = 'GRAY TEST ROOM, no art or sound yet\nHold A, wait for the foot to land, then hold D. He turns toward the cursor.\nHold a mouse button to reach, let go to grip, tap to drop. W bow, S lean back, V bodycam, R restart.';
+  tip.textContent = 'GRAY TEST ROOM, no art or sound yet\nHold A, wait for the foot to land, then hold D. He turns toward the cursor.\nHold a mouse button to reach until he grips, tap to drop. W bow, S lean back, V bodycam, R restart.';
   const dot = document.createElement('div');
   dot.style.cssText = 'position:fixed;width:10px;height:10px;margin:-5px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 2px #000;pointer-events:none';
   document.body.append(tip, dot);

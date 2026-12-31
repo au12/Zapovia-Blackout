@@ -15,7 +15,7 @@ const SECTION = { door: ['The panel door', 110], flats: ['The flats cover', 230]
 const FLATS: FlatId[] = ['f11', 'f12', 'f13', 'f14', 'f16'];
 const HINTS: [id: string, html: string][] = [
   ['walk', '<kbd>A</kbd><kbd>D</kbd> hold to lift a leg, release to step'],
-  ['reach', '<kbd>Left</kbd><kbd>Right</kbd> mouse: hold to reach, release to grip'],
+  ['reach', '<kbd>Left</kbd><kbd>Right</kbd> mouse: hold on a thing until he grips it'],
   ['drop', 'Tap that button again to let go'],
   ['drink', 'To drink: hold that button, aim at his face'],
   ['bow', '<kbd>W</kbd> bow <kbd>S</kbd> lean back'],
