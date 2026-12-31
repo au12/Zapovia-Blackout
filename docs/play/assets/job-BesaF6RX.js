@@ -1,1 +1,0 @@
-var e=new WeakMap;function t(t){let n=e.get(t.state);return n||e.set(t.state,n={id:`bell`,act:1,title:`Ring flat 12's bell`,tip:``,target:`bell-f12`,stall:0,highlight:null,plain:null,mercy:0}),n}export{t};
