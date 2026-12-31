@@ -1,0 +1,15 @@
+TIKHON AND OLGA ON HIGH: state at 14:42, Dec 31. NOT in the game: public/models/hi was not changed by me; both names stay in hold.txt.
+Files: build.py garment.py base.py = my copies of CAST's (13:54 state) with my changes; tikhon.glb olga.glb = last builds; pictures/ = built game, ?quality=high.
+Paths inside build.py still point at /home/claude/zb/scene/people. Build: cd there; ../../art/venv/bin/python build.py tikhon|olga (40 s / 105 s), result in out/.
+Pictures: build the game to scene/dist, copy the GLBs to dist/models/hi, serve on 5186, node ppl.mjs <out> tikhon,olga front back side face walk reach.
+
+FIXED, seen in pictures: Tikhon's comb-over and side hair lie on the skull, vest is a clean tank top, no shirt sleeves on his hands, stripes follow the trousers.
+Olga: no hole at the armpit in the back and reach views, robe weave finer.
+
+LEFT, Tikhon: a small loose tuft under the ear. Fix planned: in `side`, also exclude d.z<-.30 and d.y<.38.
+LEFT, Olga:
+ 1. Hands are speckled dark and torn. Likely cause (not tested): tuck() pushes finger skin inward; it skips the hand bone but not the finger bones. Exclude all finger bones.
+ 2. Eyebrows break into blocks. Planned: roots interpolated between neighboring brow points, thinner strands.
+ 3. Hair on the curlers looks like brown plastic. Planned: strand cards wound round each roll.
+ 4. A dark crease with holes behind her right upper arm (back view).
+BOTH: "walk" pictures do not show a clear stride, so walking is not proven. New skin_*.npz were written, but skin_*.webp was not repainted from them.

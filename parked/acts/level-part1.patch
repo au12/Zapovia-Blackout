@@ -1,0 +1,71 @@
+diff --git a/game/src/circuit/index.ts b/game/src/circuit/index.ts
+index 093a9e3..5c92005 100644
+--- a/game/src/circuit/index.ts
++++ b/game/src/circuit/index.ts
+@@ -18,6 +18,11 @@ export interface CircuitX extends CircuitApi {
+   /** volts across a flat's supply, lamp or no lamp */
+   supply(f: FlatId): number;
+   bulbDead(f: FlatId): boolean;
++  /** what joins flat 12's breaker to its stud: a name, or null for an empty holder */
++  readonly fuse: string | null;
++  setFuse(name: string | null, ohms?: number): void;
++  /** amps through it */
++  fuseAmps(): number;
+ }
+ 
+ /** stud and socket ids to circuit nodes */
+@@ -53,16 +58,18 @@ export function createCircuit(): Module & CircuitX {
+   const node = (n: string) => NODE[n] ?? n;
+   const put = (id: string, a: string, b: string, ohms: number) => { edges.set(id, { a: node(a), b: node(b), ohms }); dirty = true; };
+   const drop = (id: string) => { if (edges.delete(id)) dirty = true; };
+-  const CONTACTS: Record<SwitchId, [string, string][]> = { main: [['L1', 'S1'], ['L2', 'S2'], ['L3', 'S3']], f11: [['S1', 'L11']], f12: [['S2', 'L12']], f13: [['S3', 'L13']] };
++  const CONTACTS: Record<SwitchId, [string, string][]> = { main: [['L1', 'S1'], ['L2', 'S2'], ['L3', 'S3']], f11: [['S1', 'L11']], f12: [['S2', 'F12']], f13: [['S3', 'L13']] };
+   const ids = Object.keys(CONTACTS) as SwitchId[];
+   const contacts = (id: SwitchId) => CONTACTS[id].forEach(([a, b], i) => (sw[id] === 'on' ? put(`${id}:${i}`, a, b, T.contact) : drop(`${id}:${i}`)));
+   const shock = { amps: 0, volts: 0 };
++  let fuse: string | null = 'old';
++  const setFuse = (name: string | null, ohms = T.contact) => { fuse = name; if (name) put('fuse', 'F12', 'L12', ohms); else drop('fuse'); };
+   let touched: string[] = [], bodyKey = '';
+ 
+   function wire(): void {
+     edges.clear(); dirty = true; inrushDone = false; inrushIn = -1; touched = []; bodyKey = ''; shock.amps = shock.volts = 0;
+     for (const id of ids) { sw[id] = 'on'; heat[id] = 0; contacts(id); }
+-    put('riser', 'NR', EARTH, T.riser); put('earth', 'PE', EARTH, T.earthBar); put('pipe', 'PIPE', EARTH, T.pipe);
++    setFuse('old'); put('riser', 'NR', EARTH, T.riser); put('earth', 'PE', EARTH, T.earthBar); put('pipe', 'PIPE', EARTH, T.pipe);
+     put('burnt', 'X12', 'NB', T.burnt); put('feed14', 'S2', 'L14', T.contact); put('feed16', 'S3', 'L16', T.contact);
+     for (const f of FLATS) {
+       const [l, n, , other] = LOADS[f];
+@@ -129,6 +136,7 @@ export function createCircuit(): Module & CircuitX {
+       list.forEach((n, i) => put(`hand:${i}`, n, 'HERO', T.hand));
+       if (list.length) put('feet', 'HERO', EARTH, footOhms);
+     },
++    get fuse() { return fuse; }, setFuse, fuseAmps: () => { refresh(); const e = edges.get('fuse'); return e ? now.current(e) : 0; },
+     shock, supply, bulbDead: (f) => dead[f] > 0,
+     volts: (n) => { refresh(); return now.between(node(n), EARTH); },
+     between: (a, b) => { refresh(); return now.between(node(a), node(b)); },
+diff --git a/game/src/layout.ts b/game/src/layout.ts
+index c3838a4..fe8084a 100644
+--- a/game/src/layout.ts
++++ b/game/src/layout.ts
+@@ -26,6 +26,8 @@ export const STUDS: Record<string, Vec3> = {
+ };
+ export const LEVERS: Record<string, Vec3> = { 'breaker-f11': [COL[0], 1.7, PANEL.pos[2] + 0.02], 'breaker-f12': [COL[1], 1.7, PANEL.pos[2] + 0.02], 'breaker-f13': [COL[2], 1.7, PANEL.pos[2] + 0.02], 'lever-main': [0.4, 1.42, PANEL.pos[2] + 0.02] };
+ export const SOCKETS: Record<string, Vec3> = { 'socket-f11': [-1.72, 1.2, PANEL.pos[2] + 0.05], 'socket-f12': [1.72, 1.2, PANEL.pos[2] + 0.05] };
++/** Holder of flat 12's plug fuse, in the flats section. */
++export const FUSE: Vec3 = [-0.16, 1.03, PANEL.pos[2] + 0.06];
+ /** Furniture that never moves: box centre and half extents. */
+ export const FURNITURE: Record<string, { pos: Vec3; half: Vec3 }> = {
+   'tool-stand': { pos: [-3.2, 0.46, -1.0], half: [0.22, 0.46, 0.7] },
+diff --git a/game/src/world/props.ts b/game/src/world/props.ts
+index c4e8ccc..9a5d9f6 100644
+--- a/game/src/world/props.ts
++++ b/game/src/world/props.ts
+@@ -59,5 +59,8 @@ export const PROPS: PropDef[] = [
+   { id: 'plate-2', label: 'Plate', shape: { cylinder: [0.012, 0.11] }, pos: [3.24, TOP + 0.04, -1.14], mass: 0.4, color: 0xe6e0d2, owner: 'f12', breaks: 1.1 },
+   { id: 'plate-3', label: 'Plate', shape: { cylinder: [0.012, 0.11] }, pos: [3.24, TOP + 0.066, -1.14], mass: 0.4, color: 0xe6e0d2, owner: 'f12', breaks: 1.1 },
+   { id: 'cat', label: 'Cat', shape: { box: [0.08, 0.11, 0.17] }, pos: [-2.7, 0.57, 1.8], mass: 1.4, color: 0x8a6a42, tool: true, friction: 1 },
++  // flat 12's fuse: one falls out of the toolbag, one is lent by a neighbor
++  { id: 'fuse-spare', label: 'Spare fuse', shape: { cylinder: [0.03, 0.02] }, pos: [-3.06, TOP + 0.032, -1.42], mass: 0.12, color: 0xe8e2d2, later: true, needed: true, tool: true },
++  { id: 'fuse-lent', label: "Somebody's fuse", shape: { cylinder: [0.03, 0.02] }, pos: [3.26, TOP + 0.032, -0.75], mass: 0.12, color: 0xe8e2d2, later: true, needed: true, tool: true },
+   { id: 'letter', label: 'Letter for flat 12', shape: { box: [0.09, 0.004, 0.06] }, pos: [-3.2, 1.0, 1.8], mass: 0.05, color: 0xe9e2cc, later: true, needed: true, tool: true },
+ ];

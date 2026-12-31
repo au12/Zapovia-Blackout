@@ -1,0 +1,115 @@
+diff --git a/game/src/npc/director.ts b/game/src/npc/director.ts
+index 6d9b799..fb9e6a6 100644
+--- a/game/src/npc/director.ts
++++ b/game/src/npc/director.ts
+@@ -15,7 +15,7 @@ export class Director {
+   quietUntil = 0; private provokedAt = -99; private asked = 0; private stumbles: number[] = [];
+   /** when each phase began, for the log */ history: { t: number; phase: string }[] = [];
+   constructor(private readonly w: Town) {}
+-  reset(): void { this.lead = this.crisis = null; this.quietUntil = this.asked = 0; this.provokedAt = -99; this.stumbles = []; this.history = []; }
++  reset(): void { this.lead = this.crisis = null; this.quietUntil = this.asked = 0; this.provokedAt = -99; this.stumbles = []; this.history = []; this.scene = null; }
+ 
+   /** 0..1: how badly it is going for him; the neighbors go easy on him */
+   get mercy(): number { const n = this.stumbles.filter((t) => this.w.t - t < 75).length; return Math.max(this.asked, job(this.w.c).mercy / 2, Math.min(1, Math.max(0, n - 1) / 4)); }
+@@ -35,10 +35,12 @@ export class Director {
+   /** how many may stand about on the landing */
+   get places(): number { const p = this.phase; return p === 'crisis' ? 3 : p === 'calm' ? 1 : 2; }
+   /** two of them want a scene: is there room for both on top of whoever is out already? */
+-  roomFor(...ids: Neighbor[]): boolean { return this.w.minds.filter((m) => !ids.includes(m.id) && this.w.isOut(m)).length + ids.length <= Math.max(2, this.places); }
++  roomFor(...ids: Neighbor[]): boolean { const ok = this.fits(ids); if (!ok) this.scene = { ids, until: this.w.t + 6 }; return ok; }
++  /** a scene is waiting for room: whoever is not in it finds something to do at home */ private scene: { ids: Neighbor[]; until: number } | null = null;
++  fits(ids: Neighbor[]): boolean { return this.w.minds.filter((m) => !ids.includes(m.id) && this.w.isOut(m)).length + ids.length <= Math.max(2, this.places); }
+   mayStandAbout(id: Neighbor): boolean { return this.w.minds.filter((m) => m.id !== id && this.w.isOut(m)).length < this.places; }
+   /** too many out: whoever has been out longest has had her fill */
+-  overstayed(id: Neighbor): boolean { const me = this.w.mind(id)!; return this.w.minds.filter((m) => m !== me && this.w.isOut(m) && (m.outAt > me.outAt || (m.outAt === me.outAt && m.id > id))).length >= this.places; }
++  overstayed(id: Neighbor): boolean { if (this.scene && this.w.t < this.scene.until && !this.scene.ids.includes(id) && this.places < 3) return true; const me = this.w.mind(id)!; return this.w.minds.filter((m) => m !== me && this.w.isOut(m) && (m.outAt > me.outAt || (m.outAt === me.outAt && m.id > id))).length >= this.places; }
+   mayTalkToHim(id: Neighbor): boolean { const p = this.phase; return (this.lead === null || this.lead === id) && (p === 'build' || (p === 'calm' && this.provoked)) && !this.w.officerHere; }
+   mayCrisis(): boolean { return this.phase === 'build' && this.lead === null && this.mercy < 0.7; }
+ 
+diff --git a/game/src/npc/index.ts b/game/src/npc/index.ts
+index f47b4b0..460557a 100644
+--- a/game/src/npc/index.ts
++++ b/game/src/npc/index.ts
+@@ -63,8 +63,9 @@ export function createNpc(): Module & NpcX {
+       const hv = sim.vel(other), d: Vec3 = [body.pos[0] - k.point[0], 0, body.pos[2] - k.point[2]], l = Math.hypot(d[0], d[2]) || 1, toward = (hv[0] * d[0] + hv[2] * d[2]) / l - (body.vel[0] * d[0] + body.vel[2] * d[2]) / l;
+       const reaching = /hand|forearm/.test(ot) && (ot.endsWith('_l') ? c.input.handL : c.input.handR), at: Vec3 = [...c.hero.head()];
+       if (w.t - (touched.get(v) ?? -9) < 0.5) return;
+-      if (reaching && toward > 1.6 && body.steady && !c.hero.fallen && c.state.time > 1) { // a real shove, with the hand
+-        touched.set(v, w.t); hitBy(v, 'hero'); body.knock([d[0] / l, 0, d[2] / l], toward > 2.3 ? 56 : 13); inc({ kind: 'shove', actor: 'hero', victim: v, pos: k.point, loud: 4 }); if (m) w.notice(m, at, { gesture: 'gasp', bark: 'shoved', anger: 0.6, surprise: 0.9 });
++      const arm = /hand|forearm/.test(ot);
++      if (arm && toward > (reaching ? 1.4 : 2.2) && body.steady && !c.hero.fallen && c.state.time > 1) { // a real shove, with the hand
++        touched.set(v, w.t); hitBy(v, 'hero'); body.knock([d[0] / l, 0, d[2] / l], toward > 1.7 && (toward > 2.4 || c.rng() < 0.65) ? 62 : 13); inc({ kind: 'shove', actor: 'hero', victim: v, pos: k.point, loud: 4 }); if (m) w.notice(m, at, { gesture: 'gasp', bark: 'shoved', anger: 0.6, surprise: 0.9 });
+       } else if (toward > 0.35 && body.steady) { // brushed: she makes room, and only a hard bump gets a slap on the arm
+         touched.set(v, w.t); const hard = toward > 1.1; body.sidestep(d, hard ? 0.75 : 0.5, 0.4); if (!hard) { if (m) m.look = 'hero'; return; }
+         hitBy(v, 'hero'); inc({ kind: 'bump', actor: 'hero', victim: v, pos: k.point, loud: 2 }); if (m) w.notice(m, at, { gesture: m.p.temper > 0.9 ? 'swat' : 'hips', bark: 'bump', anger: c.state.stage ? 0.25 : 0, every: 4, surprise: 0.5 });
+@@ -196,7 +197,7 @@ export function createNpc(): Module & NpcX {
+       off.push(sim.onContact(onContact), b.on('hero:grab', (e) => onGrab(e.id)), b.on('hero:release', (e) => { if (w.heldByHero(e.id) === null) w.hands.set(e.id, { who: 'hero', t: w.t, held: false }); }),
+         b.on('flat:power', (e) => onPower(e.flat, e.on)), b.on('hero:fall', (e) => { w.lastFall = w.t; w.director.stumble(); inc({ kind: 'fell', actor: 'hero', pos: e.pos, loud: 6 }); for (const m of w.minds) if (w.sees(m, e.pos)) { w.notice(m, e.pos, { gesture: m.p.kind > 0.8 ? 'gasp' : 'facepalm', surprise: 0.7, bark: 'fell', every: 14 }); if (m.p.kind < 0.8) m.joy = 2; } }),
+         b.on('prop:use', (e) => onUse(e.id, e.by)), b.on('subtitle', (e) => { w.voiced = true; w.speech = { who: (e as { name?: string }).name ? 'hero' : e.who, from: w.t, until: w.t + e.sec * 0.82 }; }),
+-        b.on('hero:shock', (e) => { w.director.stumble(); inc({ kind: 'shock', actor: 'hero', pos: e.pos, loud: 7 }); for (const m of w.minds) if (w.sees(m, e.pos)) w.notice(m, c.hero.head(), { gesture: 'afraid', surprise: 1, bark: 'gasp', every: 4, hold: 1.5 }); }), b.on('spark', (e) => { inc({ kind: 'spark', actor: 'hero', pos: e.pos, loud: 3 + 4 * Math.min(1, e.power) }); for (const m of w.minds) if (e.power > 0.15 && w.onLanding(m.body.pos) && m.body.far(e.pos) < 5) w.notice(m, e.pos, { gesture: 'afraid', surprise: 0.85, bark: 'spark', every: 8, hold: 0.9 }); }),
++        b.on('hero:step', () => cop.stepped()), b.on('hero:shock', (e) => { w.director.stumble(); inc({ kind: 'shock', actor: 'hero', pos: e.pos, loud: 7 }); for (const m of w.minds) if (w.sees(m, e.pos)) w.notice(m, c.hero.head(), { gesture: 'afraid', surprise: 1, bark: 'gasp', every: 4, hold: 1.5 }); }), b.on('spark', (e) => { inc({ kind: 'spark', actor: 'hero', pos: e.pos, loud: 3 + 4 * Math.min(1, e.power) }); for (const m of w.minds) if (e.power > 0.15 && w.onLanding(m.body.pos) && m.body.far(e.pos) < 5) w.notice(m, e.pos, { gesture: 'afraid', surprise: 0.85, bark: 'spark', every: 8, hold: 0.9 }); }),
+         b.on('hero:drink', () => inc({ kind: 'drink', actor: 'hero', pos: c.hero.head(), loud: 0 })),
+         b.on('prop:break', (e) => { const it = c.world.interactables.get(e.id), o = it && w.ownerOf(it); inc({ kind: 'broke', actor: w.hands.get(e.id)?.who ?? null, victim: o?.id, pos: e.pos, loud: 7 }); for (const m of w.minds) if (m === o || w.sees(m, e.pos)) w.notice(m, e.pos, { gesture: m === o ? 'facepalm' : 'gasp', surprise: 0.8, hold: 1.6, ...(m === o ? { bark: 'broke', anger: 0.6 } : {}) }); }),
+         b.on('npc:event', (e) => { if (e.npc === 'valya' && e.kind === 'rescue') w.rescue = w.t + 6; if (e.kind === 'sabotage') { w.touched = w.t; w.toucher = e.npc; } }));
+diff --git a/game/src/npc/officer.ts b/game/src/npc/officer.ts
+index 76f27d2..43b398f 100644
+--- a/game/src/npc/officer.ts
++++ b/game/src/npc/officer.ts
+@@ -8,7 +8,9 @@ import { flat } from './types';
+ 
+ export const OFFICER = { delay: 12, speed: 0.7, reach: 0.95, windup: 1.1, slip: 1.03, pull: 48, rest: 4, notesEvery: 9, notes: 2.4, leaveAt: 48, grace: 2 };
+ export class Officer {
+-  state: 'away' | 'coming' | 'climb' | 'chase' | 'reach' | 'hold' | 'rest' | 'notes' | 'wait' | 'warn' | 'listen' | 'leave' = 'away'; private heard = -99; private grabs = 0;
++  state: 'away' | 'coming' | 'climb' | 'chase' | 'reach' | 'hold' | 'rest' | 'notes' | 'wait' | 'warn' | 'listen' | 'leave' = 'away'; private heard = -99; private grabs = 0; private steps = 0;
++  /** every step he takes in the grip loosens it: walking on always gets him out in time */
++  stepped(): void { if (this.state === 'hold') this.steps++; }
+   t = 0; private walked = 0; private path: Vec3[] | null = null; private pathT = 0; private upFor = 9; private slipT = 0;
+   constructor(private readonly w: Town) {}
+   reset(): void { this.state = 'away'; this.t = this.walked = this.slipT = 0; this.path = null; this.upFor = 9; this.heard = -99; this.grabs = 0; }
+@@ -57,13 +59,13 @@ export class Officer {
+       case 'wait': b.stand(b.yaw(p)); b.gesture('write'); this.say('getup', 0.2, 4); if (!hero.fallen && this.upFor > O.grace) this.set('chase'); break;
+       case 'reach':
+         b.stand(b.yaw(p)); b.gesture('reach'); if (hero.fallen) { this.set('wait'); break; } if (d > O.reach + 0.3) { this.set('chase'); break; }
+-        if (this.t > O.windup * (this.grabs ? 1 : 1.45) * (1 + 0.5 * w.director.mercy) && d < O.reach + 0.12) { this.set('hold'); this.grabs++; this.slipT = 0; this.say('hold', 0.8); w.tell('officer', 'hold', 'hero'); c.bus.emit('police', { state: 'holding' }); }
++        if (this.t > O.windup * (this.grabs ? 1 : 1.45) * (1 + 0.5 * w.director.mercy) && d < O.reach + 0.12) { this.set('hold'); this.grabs++; this.steps = 0; this.slipT = 0; this.say('hold', 0.8); w.tell('officer', 'hold', 'hero'); c.bus.emit('police', { state: 'holding' }); }
+         break;
+       case 'hold': {
+         if (d > 0.86 && this.t < 0.45) b.move(0.4, b.yaw(p)); else b.stand(b.yaw(p)); // he leans in; only walking on gets away
+         b.gesture('reach'); { const c0 = hero.chest().pos, q: Vec3 = [c0[0] - Math.sin(b.heading) * 0.19, c0[1], c0[2] - Math.cos(b.heading) * 0.19], h = b.gestures.hold, sx = Math.cos(b.heading) * 0.13, sz = -Math.sin(b.heading) * 0.13; if (d < 1.05) { h.l = [q[0] + sx, q[1] + 0.12, q[2] + sz]; h.r = [q[0] - sx, q[1] + 0.12, q[2] - sz]; } else b.gestures.hold = {}; }
+         if (hero.fallen) { this.letGo(false); this.set('wait'); break; } // slid out of his jacket
+-        this.slipT = this.t > 0.5 && d > O.slip ? this.slipT + dt : 0; if (this.slipT > 0.1) { this.letGo(true); break; }
++        this.slipT = this.t > 0.5 && d > O.slip ? this.slipT + dt : 0; if (this.slipT > 0.1 || (this.t > 0.8 && this.steps >= (this.grabs > 1 ? 4 : 3))) { this.letGo(true); break; }
+         const f = Math.min(O.pull * (this.grabs > 1 ? 1 : 0.4) * Math.min(1, 0.45 + this.t * 0.25), Math.max(0, (d - 0.72) * 260)), k = f / (d || 1); hero.pull([(b.pos[0] - p[0]) * k, 0, (b.pos[2] - p[2]) * k]); break;
+       }
+       case 'rest': b.stand(b.yaw(p)); b.gesture('hips'); if (this.t > O.rest) this.set('chase'); break;
+diff --git a/game/src/npc/tasks.ts b/game/src/npc/tasks.ts
+index 222318f..ef32755 100644
+--- a/game/src/npc/tasks.ts
++++ b/game/src/npc/tasks.ts
+@@ -47,7 +47,7 @@ export function options(w: Town, m: Mind): Task[] {
+   });
+ 
+   /* standing about by her own door, the way she does it */
+-  if (roam && lvl < 5 && m.fear < 25) add({ id: 'hang', mood: 'calm', score: (w.t > 8 ? 15 : 0) + (w.dark.size > 1 && m.candle ? 22 : 0) + m.nosy * 0.12, max: rnd(22, 38) }, function* () {
++  if (roam && lvl < 5 && m.fear < 25) add({ id: 'hang', mood: 'calm', score: (w.t > 8 ? 15 : 0) + (w.dark.size > 1 && m.candle ? 20 : 0) + m.nosy * 0.08, max: rnd(22, 38) }, function* () {
+     const side = pick([-0.72, 0.72]), at = w.spot(m, atDoor(f, 0.36, side), 1.5); w.pose(m, hands()); if (inside) { w.ajar(m, 0.45); yield* wait(0.8, () => { m.look = 'hero'; }); }
+     if (!(yield* walkTo(w, m, at, 0.16))) return false; m.nosy = Math.max(0, m.nosy - 15);
+     for (let n = 0; n < 5; n++) {
+@@ -99,7 +99,7 @@ export function options(w: Town, m: Mind): Task[] {
+ 
+   /* anger: at each other */
+   for (const o of others) {
+-    const g = m.grudge[o.id], base = m.p.dislikes[o.id] ?? 0; if (g < base + 18 || m.fear > 45 || !free(w, o) || !dir.roomFor(id, o.id) || dir.crisis?.id === 'sneak') continue;
++    const g = m.grudge[o.id], base = m.p.dislikes[o.id] ?? 0; if (g < base + 18 || m.fear > 45 || !free(w, o) || dir.crisis?.id === 'sneak' || !ready(`blame:${o.id}`) || !dir.roomFor(id, o.id)) continue;
+     const push = g > 78 && m.p.bold > 0.5 && dir.mayCrisis() && ready('shove:any');
+     add({ id: `blame:${o.id}`, mood: g > 65 ? 'furious' : 'angry', score: 26 + (g - base) * 0.5, max: 38, about: o.id }, function* () {
+       rest(`blame:${o.id}`, rnd(28, 40)); const stop = join(w, m, o, 39);
+@@ -203,7 +203,7 @@ export function options(w: Town, m: Mind): Task[] {
+   /* whispering: spreads grudges, never exactly right. They stop when he looks */
+   { const fact = m.facts.filter((x) => x.culprit && Math.abs(x.sev) >= 3 && w.t - x.t < 80 && others.some((o) => !x.told.has(o.id) && o.id !== x.culprit)).pop();
+     const o = others.filter((x) => (!fact || (!fact.told.has(x.id) && x.id !== fact.culprit)) && free(w, x) && m.grudge[x.id] < (m.p.dislikes[x.id] ?? 0) + 30 && x.grudge[id] < (x.p.dislikes[id] ?? 0) + 18 && (fact || w.onLanding(x.body.pos))).sort((x, y) => b.far(x.body.pos) - b.far(y.body.pos))[0];
+-    if (o && m.fear < 35 && dir.roomFor(id, o.id) && (fact || (w.t > 30 && roam)) && dir.phase !== 'crisis') add({ id: 'gossip', mood: 'curious', score: (fact ? 21 : 13) + m.p.nosy * 12, max: 34, about: o.id }, function* () {
++    if (o && m.fear < 35 && ready('gossip') && dir.fits([id, o.id]) && (fact || (w.t > 30 && roam)) && dir.phase !== 'crisis') add({ id: 'gossip', mood: 'curious', score: (fact ? 21 : 13) + m.p.nosy * 12, max: 34, about: o.id }, function* () {
+       rest('gossip', rnd(34, 50)); o.cool.set('gossip', w.t + 25); const stop = join(w, m, o, 38);
+       try {
+         w.pair(m, o, 0.78, w.inside(o, o.body.pos) ? w.stoop(o) : o.body.pos); w.pose(m, hands()); if (!(yield* walkBoth(w, m, o))) return false; w.tell(id, 'gossip', fact?.culprit ?? 'hero');

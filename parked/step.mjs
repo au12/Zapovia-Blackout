@@ -1,0 +1,11 @@
+import { chromium } from '/home/claude/zapovia-blackout/game/node_modules/playwright-core/index.mjs';
+const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const p=await b.newPage({viewport:{width:960,height:540}}); p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto(process.argv[2]); await p.waitForFunction(()=>window.__game&&window.__game.ctx&&window.__game.ctx.state.phase==='title',null,{timeout:120000});
+await p.waitForTimeout(8000);
+const out=await p.evaluate(async()=>{const g=window.__game,c=g.ctx; g.actions.start();
+ const key=(t,code)=>dispatchEvent(new KeyboardEvent(t,{code,bubbles:true})); const n=(k)=>{for(let i=0;i<k;i++)g.step()};
+ const drawn=()=>{g.frame(0.0001); c.render.scene.updateMatrixWorld(true); let r=null; c.render.scene.traverse(o=>{if(!r&&/gennady|cast:hero/i.test(o.name)){o.traverse(m=>{if(!r&&m.isSkinnedMesh){const e=m.skeleton.bones; const v=e[0].matrixWorld.elements; r=[v[12],v[13],v[14]].map(x=>+x.toFixed(2))}})}}); return r};
+ const log=[]; const st=(l)=>log.push([l,'body',c.hero.pelvis().map(x=>+x.toFixed(2)),'drawn',drawn(),c.hero.fallen]);
+ n(30); st('start'); for(let i=0;i<6;i++){const k=i%2?'KeyD':'KeyA'; key('keydown',k); n(30); key('keyup',k); n(24); st(k)} return {log,stub:g.stubbed,err:g.errors.slice(0,5)}});
+console.log(JSON.stringify(out)); await p.waitForTimeout(1500); await p.screenshot({path:process.argv[3]}); await b.close();

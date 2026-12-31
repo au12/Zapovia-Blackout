@@ -1,0 +1,66 @@
+diff --git a/game/src/hero/index.ts b/game/src/hero/index.ts
+index b6837c2..6c175fd 100644
+--- a/game/src/hero/index.ts
++++ b/game/src/hero/index.ts
+@@ -5,7 +5,7 @@ import type { SimX } from '../sim';
+ import { activeMode, aimPoint, aimRay, lookYaw } from '../camera';
+ import { BODY, createHeroBody, type HeroBody } from './body';
+ import { bored } from '../comedy/bored';
+-import { weight } from '../input/cursor';
++import { thirsty, weight } from '../input/cursor';
+ import { Gait } from './gait';
+ import { HandSpring, Still } from './hands';
+ import { TUNE } from './tuning';
+@@ -104,7 +104,7 @@ export function createHero(): Module & HeroX {
+     const ray = aimRay(c), a = arms[s], surface = aimPoint(c), depth = dist(surface, ray.origin), sh = shoulder(s);
+     const perp = (p: Vec3): [number, number] => { const v = sub(p, ray.origin), t = v[0] * ray.dir[0] + v[1] * ray.dir[1] + v[2] * ray.dir[2]; return [dist(p, add(ray.origin, mul(ray.dir, t))), t]; };
+     if (a.held?.drink || (a.held as { wear?: boolean } | null)?.wear) {
+-      const own = activeMode(c) === 'bodycam' ? c.input.aim[1] > TUNE.mouth.view : perp(body.head())[0] < TUNE.mouth.catch;
++      const own = activeMode(c) === 'bodycam' ? c.input.aim[1] > TUNE.mouth.view : perp(body.head())[0] < TUNE.mouth.catch * (thirsty(c) ? 1 : 0.6);
+       if (own) return { point: a.held!.drink ? mouth() : add(body.head(), [0, 0.16, 0]), item: null, face: true };
+     }
+     let best: HeroItem | null = null, score = 1, at: Vec3 = surface, far: HeroItem | null = null, farScore = 1;
+@@ -198,7 +198,7 @@ export function createHero(): Module & HeroX {
+     const p = pick(s);
+     a.face = p.face && (on || !(c.input.legL || c.input.legR)) ? a.face + dt : 0; // the pointer crossing his face on the way somewhere is not a drink
+     if ((!p.face && c.state.cut === 'none') || (on && a.press <= dt)) a.dry = false; // one lift, one measure: look away, or press again, for the next
+-    if (p.face && !a.dry && (on || a.face > TUNE.mouth.dwell)) return { goal: p.point, p };
++    if (p.face && !a.dry && (on || a.face > (thirsty(c) ? TUNE.mouth.dwell : TUNE.mouth.unasked))) return { goal: p.point, p };
+     const reach = dist(p.point, sh);
+     if (p.item && reach < TUNE.hand.shoulderToPalm + 0.12) return { goal: p.point, p };
+     const walking = gait.legL || gait.legR, fx = Math.sin(h), fz = Math.cos(h);
+diff --git a/game/src/hero/tuning.ts b/game/src/hero/tuning.ts
+index 1aa81eb..cd15a1b 100644
+--- a/game/src/hero/tuning.ts
++++ b/game/src/hero/tuning.ts
+@@ -55,7 +55,7 @@ export const TUNE = {
+     armed: 1.05, shuffle: 1.5, freeReach: 3, carry: 0.34, throwAfter: 0.25, stuck: 0.9,
+     stick: 0.22, keep: 1.35, dock: 0.32, autoCatch: 0.2, autoAfter: 0.14, steady: 0.97, keepHold: 0.7, far: 1.7,
+   },
+-  mouth: { catch: 0.3, dwell: 0.5 /* the pointer rests on his face this long before the hand goes up */, near: 0.3, sip: 0.4, forward: 0.13, down: 0.05, view: 0.8 /* aim.y in bodycam that means "my face" */ },
++  mouth: { catch: 0.3, unasked: 1.1 /* and this long when no measure is due */, dwell: 0.5 /* the pointer rests on his face this long before the hand goes up */, near: 0.3, sip: 0.4, forward: 0.13, down: 0.05, view: 0.8 /* aim.y in bodycam that means "my face" */ },
+   bow: { after: 0.35, sec: 0.9, every: 4 },
+   rise: { presses: [2, 2, 2, 2], time: 1.08, bothHeld: 0.3, tries: 3, giveUp: 14, rescueLift: 260 },
+ };
+diff --git a/game/src/input/cursor.ts b/game/src/input/cursor.ts
+index d76fce9..2ea607e 100644
+--- a/game/src/input/cursor.ts
++++ b/game/src/input/cursor.ts
+@@ -16,6 +16,8 @@ export const CURSOR = {
+ };
+ /** Things close together share the pointer: what the job needs wins, toys and other people's things give way. */
+ export const weight = (c: Ctx, i: Interactable): number => (job(c).target === i.id ? 0.65 : i.owner || (i as { toy?: unknown }).toy ? 1.5 : 1);
++/** Is a drink what the job asks for? Then his face is easy to hit; otherwise the pointer must mean it. */
++export const thirsty = (c: Ctx): boolean => job(c).id.startsWith('measure');
+ const clamp = (v: number, m = 0.97) => Math.max(-m, Math.min(m, v));
+ const len = (v: number[]) => Math.hypot(...v);
+ 
+@@ -52,7 +54,7 @@ export class Cursor {
+   private stick(): void {
+     const c = this.c, { origin: o, dir } = aimRay(c, this.at), hit = aimPoint(c), depth = len([hit[0] - o[0], hit[1] - o[1], hit[2] - o[2]]);
+     const off = (p: Vec3): [number, number] => { const v = [p[0] - o[0], p[1] - o[1], p[2] - o[2]] as Vec3, t = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2]; return [len([v[0] - dir[0] * t, v[1] - dir[1] * t, v[2] - dir[2] * t]), t]; };
+-    if (this.drinks() && activeMode(c) === 'third' && off(c.hero.head())[0] < 0.3) { this.anchor = { face: true }; return; }
++    if (this.drinks() && activeMode(c) === 'third' && off(c.hero.head())[0] < (thirsty(c) ? 0.3 : 0.16)) { this.anchor = { face: true }; return; }
+     let best: string | null = null, bd = 1;
+     for (const i of this.things()) {
+       if (this.holds(i.id) || (i as { snap?: boolean }).snap === false) continue;

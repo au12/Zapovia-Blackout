@@ -1,0 +1,4 @@
+import fs from 'fs';import {createRequire} from 'module';const sharp=createRequire('/home/claude/zb/art/opt/x.js')('sharp');
+const j=JSON.parse(fs.readFileSync(process.argv[2]));const N=8,s=.5,r=Math.ceil(j.frames.length/N);let o='';
+j.frames.forEach((f,i)=>{o+=`<g transform="translate(${(i%N)*j.width*s} ${Math.floor(i/N)*(j.height+20)*s}) scale(${s})"><rect width="${j.width-4}" height="${j.height+16}" fill="${['#e2622b','#e8b53a'][(i+Math.floor(i/N))%2]}"/><path d="M0 ${j.ground}H480" stroke="#333"/><path d="${f.d}"/>${f.bones?`<path fill="#fff6c8" d="${f.bones}${f.skull}"/><path d="${f.eye}"/>`:''}<circle cx="${f.hand[0]}" cy="${f.hand[1]}" r="3" fill="#fff"/><text x="8" y="26" font-size="24">${i} ${f.tag}</text></g>`});
+await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${N*j.width*s}" height="${r*(j.height+20)*s}">${o}</svg>`)).png().toFile(process.argv[3]);

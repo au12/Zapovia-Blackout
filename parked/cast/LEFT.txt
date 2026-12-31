@@ -1,0 +1,6 @@
+High people, state at the freeze. Build: flock ../cpu.lock ./pair.sh <name> in /home/claude/zb/cast3, then skin.py <name>. Pictures: tools/art/stage.mjs (studio), game.mjs / keys.mjs (built game). pictures/full, back, face are from 13:53: Valya, Olga and Tikhon there are OLDER than the saved models.
+Gennady: cleared. Left: small hole in the jacket at the chest near the armpit; falls and get-ups not looked at in a build.
+Officer (built 13:50): older face, boards on the shoulders, one-piece collar. Studio only, never photographed in a built game. Hair cards not yet lifted (fix is in build.py).
+Valya (built 13:56): new scarf, apron and shoe fixes are in this model, but nobody has looked at it.
+Tikhon (built 14:02): sleeve, stripe and comb-over fixes are in, not looked at. Needs real slippers.
+Olga (built 13:20): old build; armpit and hand fixes are in build.py, needs a rebuild.
