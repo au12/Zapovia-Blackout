@@ -26,6 +26,8 @@ export const STUDS: Record<string, Vec3> = {
 };
 export const LEVERS: Record<string, Vec3> = { 'breaker-f11': [COL[0], 1.7, PANEL.pos[2] + 0.02], 'breaker-f12': [COL[1], 1.7, PANEL.pos[2] + 0.02], 'breaker-f13': [COL[2], 1.7, PANEL.pos[2] + 0.02], 'lever-main': [0.4, 1.42, PANEL.pos[2] + 0.02] };
 export const SOCKETS: Record<string, Vec3> = { 'socket-f11': [-1.72, 1.2, PANEL.pos[2] + 0.05], 'socket-f12': [1.72, 1.2, PANEL.pos[2] + 0.05] };
+/** Holder of flat 12's plug fuse, in the flats section. */
+export const FUSE: Vec3 = [-0.16, 1.03, PANEL.pos[2] + 0.06];
 /** Furniture that never moves: box centre and half extents. */
 export const FURNITURE: Record<string, { pos: Vec3; half: Vec3 }> = {
   'tool-stand': { pos: [-3.2, 0.46, -1.0], half: [0.22, 0.46, 0.7] },

@@ -158,7 +158,7 @@ export function room(s: Synth, out: AudioNode): Loop {
 export function drone(s: Synth, out: AudioNode): Loop & { mood(x: number, t: number): void } {
   const level = s.gain(out, 0), lp = s.filter(level, 'lowpass', 140, 1.5), all: OscillatorNode[] = [];
   for (const [f, g] of [[55, 0.5], [55.7, 0.5], [82.6, 0.3], [110.4, 0.22], [116.5, 0.1]] as const) { const o = s.ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(s.gain(lp, g)); o.start(); all.push(o); }
-  return { level, mood: (x, t) => { level.gain.setTargetAtTime(0.055 * x * x, t, 0.9); lp.frequency.setTargetAtTime(130 + 520 * x * x, t, 1.2); }, stop: () => { all.forEach((o) => o.stop()); level.disconnect(); } };
+  return { level, mood: (x, t) => { level.gain.setTargetAtTime(0.04 * x * x, t, 1.5); lp.frequency.setTargetAtTime(130 + 520 * x * x, t, 1.2); }, stop: () => { all.forEach((o) => o.stop()); level.disconnect(); } };
 }
 /** floor polisher: motor, brush, and a wobble */
 export function motor(s: Synth, out: AudioNode): Loop {

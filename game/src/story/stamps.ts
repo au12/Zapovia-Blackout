@@ -9,6 +9,7 @@ export const STAMPS: readonly Stamp[] = [
   { id: 'fish', name: 'The fish survived', how: 'Aquarium dark under 60 seconds' },
   { id: 'dressed', name: 'Dressed for work', how: 'Something protective on his head' },
   { id: 'fork', name: 'Fork engineering', how: 'Flat 12 runs through cutlery' },
+  { id: 'lent', name: 'Good neighbors', how: 'Flat 12 runs on a borrowed fuse' },
   { id: 'guest', name: 'Good guest', how: 'Drank the tea' },
   { id: 'post', name: 'Postman', how: 'Somebody got their mail' },
   { id: 'sausage', name: 'Organic conductor', how: 'A sausage in the cabinet', secret: true },

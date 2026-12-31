@@ -18,6 +18,11 @@ export interface CircuitX extends CircuitApi {
   /** volts across a flat's supply, lamp or no lamp */
   supply(f: FlatId): number;
   bulbDead(f: FlatId): boolean;
+  /** what joins flat 12's breaker to its stud: a name, or null for an empty holder */
+  readonly fuse: string | null;
+  setFuse(name: string | null, ohms?: number): void;
+  /** amps through it */
+  fuseAmps(): number;
 }
 
 /** stud and socket ids to circuit nodes */
@@ -53,16 +58,18 @@ export function createCircuit(): Module & CircuitX {
   const node = (n: string) => NODE[n] ?? n;
   const put = (id: string, a: string, b: string, ohms: number) => { edges.set(id, { a: node(a), b: node(b), ohms }); dirty = true; };
   const drop = (id: string) => { if (edges.delete(id)) dirty = true; };
-  const CONTACTS: Record<SwitchId, [string, string][]> = { main: [['L1', 'S1'], ['L2', 'S2'], ['L3', 'S3']], f11: [['S1', 'L11']], f12: [['S2', 'L12']], f13: [['S3', 'L13']] };
+  const CONTACTS: Record<SwitchId, [string, string][]> = { main: [['L1', 'S1'], ['L2', 'S2'], ['L3', 'S3']], f11: [['S1', 'L11']], f12: [['S2', 'F12']], f13: [['S3', 'L13']] };
   const ids = Object.keys(CONTACTS) as SwitchId[];
   const contacts = (id: SwitchId) => CONTACTS[id].forEach(([a, b], i) => (sw[id] === 'on' ? put(`${id}:${i}`, a, b, T.contact) : drop(`${id}:${i}`)));
   const shock = { amps: 0, volts: 0 };
+  let fuse: string | null = 'old';
+  const setFuse = (name: string | null, ohms = T.contact) => { fuse = name; if (name) put('fuse', 'F12', 'L12', ohms); else drop('fuse'); };
   let touched: string[] = [], bodyKey = '';
 
   function wire(): void {
     edges.clear(); dirty = true; inrushDone = false; inrushIn = -1; touched = []; bodyKey = ''; shock.amps = shock.volts = 0;
     for (const id of ids) { sw[id] = 'on'; heat[id] = 0; contacts(id); }
-    put('riser', 'NR', EARTH, T.riser); put('earth', 'PE', EARTH, T.earthBar); put('pipe', 'PIPE', EARTH, T.pipe);
+    setFuse('old'); put('riser', 'NR', EARTH, T.riser); put('earth', 'PE', EARTH, T.earthBar); put('pipe', 'PIPE', EARTH, T.pipe);
     put('burnt', 'X12', 'NB', T.burnt); put('feed14', 'S2', 'L14', T.contact); put('feed16', 'S3', 'L16', T.contact);
     for (const f of FLATS) {
       const [l, n, , other] = LOADS[f];
@@ -129,6 +136,7 @@ export function createCircuit(): Module & CircuitX {
       list.forEach((n, i) => put(`hand:${i}`, n, 'HERO', T.hand));
       if (list.length) put('feet', 'HERO', EARTH, footOhms);
     },
+    get fuse() { return fuse; }, setFuse, fuseAmps: () => { refresh(); const e = edges.get('fuse'); return e ? now.current(e) : 0; },
     shock, supply, bulbDead: (f) => dead[f] > 0,
     volts: (n) => { refresh(); return now.between(node(n), EARTH); },
     between: (a, b) => { refresh(); return now.between(node(a), node(b)); },

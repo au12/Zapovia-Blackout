@@ -8,14 +8,16 @@ import { activeMode, aimPoint, aimRay, lookYaw, project } from '../camera';
 
 type Anchor = { id: string } | { at: Vec3 } | { face: true };
 export const CURSOR = {
-  /** pointer still this long: stick, s */ rest: 0.1,
-  /** sticks to a thing from this far off its ray, m */ stick: 0.2,
+  /** pointer still this long: stick, s */ rest: 0.08,
+  /** sticks to a thing from this far off its ray, m */ stick: 0.27,
   /** a bare spot is dropped when he is this near, m */ near: 0.65,
   /** how fast the cursor finds the real pointer again */ join: 2.5,
   repeatAfter: 0.35, repeat: 0.2, hop: 0.12,
 };
 /** Things close together share the pointer: what the job needs wins, toys and other people's things give way. */
 export const weight = (c: Ctx, i: Interactable): number => (job(c).target === i.id ? 0.65 : i.owner || (i as { toy?: unknown }).toy ? 1.5 : 1);
+/** Is a drink what the job asks for? Then his face is easy to hit; otherwise the pointer must mean it. */
+export const thirsty = (c: Ctx): boolean => job(c).id.startsWith('measure');
 const clamp = (v: number, m = 0.97) => Math.max(-m, Math.min(m, v));
 const len = (v: number[]) => Math.hypot(...v);
 
@@ -52,7 +54,7 @@ export class Cursor {
   private stick(): void {
     const c = this.c, { origin: o, dir } = aimRay(c, this.at), hit = aimPoint(c), depth = len([hit[0] - o[0], hit[1] - o[1], hit[2] - o[2]]);
     const off = (p: Vec3): [number, number] => { const v = [p[0] - o[0], p[1] - o[1], p[2] - o[2]] as Vec3, t = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2]; return [len([v[0] - dir[0] * t, v[1] - dir[1] * t, v[2] - dir[2] * t]), t]; };
-    if (this.drinks() && activeMode(c) === 'third' && off(c.hero.head())[0] < 0.3) { this.anchor = { face: true }; return; }
+    if (this.drinks() && activeMode(c) === 'third' && off(c.hero.head())[0] < (thirsty(c) ? 0.34 : 0.2)) { this.anchor = { face: true }; return; }
     let best: string | null = null, bd = 1;
     for (const i of this.things()) {
       if (this.holds(i.id) || (i as { snap?: boolean }).snap === false) continue;
@@ -77,13 +79,13 @@ export class Cursor {
     const go = this.held === 0 || this.held > CURSOR.repeatAfter; if (this.held > CURSOR.repeatAfter) this.held -= CURSOR.repeat;
     this.held += dt; this.byKeys = true; if (!go) return;
     const c = this.c, asp = 16 / 9, l = Math.hypot(...dir), ux = dir[0] / l, uy = dir[1] / l; let best: Anchor | null = null, bs = 1.4;
-    const offer = (a: Anchor, p: Vec3) => {
+    const offer = (a: Anchor, p: Vec3, w = 1) => {
       const q = project(c, p); if (!q || Math.abs(q[0]) > 0.98 || Math.abs(q[1]) > 0.98) return;
       const x = (q[0] - this.at[0]) * asp, y = q[1] - this.at[1], along = x * ux + y * uy, side = Math.abs(x * uy - y * ux);
       if (along < 0.03 || side > along * 1.3) return;
-      const s = along + side * 1.8; if (s < bs) { bs = s; best = a; }
+      const s = (along + side * 1.8) * w; if (s < bs) { bs = s; best = a; }
     };
-    for (const i of this.things()) if (!this.holds(i.id) && i.id !== this.on) offer({ id: i.id }, i.gripPoint());
+    for (const i of this.things()) if (!this.holds(i.id) && i.id !== this.on) offer({ id: i.id }, i.gripPoint(), weight(c, i));
     if (this.drinks()) offer({ face: true }, c.hero.head());
     if (best) { this.anchor = best; this.bare = false; }
     else { this.anchor = null; this.bare = false; this.idle = 0; this.at[0] = clamp(this.at[0] + ux * CURSOR.hop); this.at[1] = clamp(this.at[1] + uy * CURSOR.hop * asp); }

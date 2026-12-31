@@ -58,6 +58,14 @@ export async function level(p: Player, route: Route, log = false, limit = 1100):
       }
       case 'main': { const was = x.switchState('main'); if (h.held('L')) free('L'); other('lever-main'); p.step(80, () => x.switchState('main') !== was); break; }
       case 'breaker': { const was = x.switchState('f12'); if (h.held('L')) free('L'); other('breaker-f12'); p.step(80, () => x.switchState('f12') !== was); break; }
+      case 'lit': p.look(() => { const q = h.pelvis(); return [q[0], 1, q[2] - 0.6]; }); p.step(30); break;
+      case 'fuse': {
+        const got = (['L', 'R'] as Side[]).find((s) => /^fuse/.test(h.held(s) ?? '') || (route === 'fork' && h.held(s) === 'fork'));
+        if (got) { bring(got, 'fuse-holder', () => !!w.fuse?.good, 6); break; }
+        const id = w.interactables.has('fuse-lent') ? 'fuse-lent' : route === 'fork' ? 'fork' : 'fuse-spare', s: Side = h.held('R') === 'bottle' ? 'L' : tries % 2 ? 'L' : 'R'; if (route === 'neighbor' && !w.interactables.has('fuse-lent') && tries < 4) { if (h.held('R')) free('R'); take('bell-f11', 'R'); p.step(420, () => w.interactables.has('fuse-lent')); break; }
+        if (h.held(s)) free(s); take(id, s); break;
+      }
+      case 'thanks': if (h.held('R')) free('R'); take('bell-f12', 'R'); p.step(200, () => job(c).id !== 'thanks' || over()); break;
       case 'hold': if (!near('stud-pe', 1.1)) go('stud-pe', 0.9); else { p.look(() => item('stud-l12')); p.step(30); } break;
       default: p.step(30);
     }

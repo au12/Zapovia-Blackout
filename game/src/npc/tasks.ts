@@ -2,6 +2,7 @@
 import type { ActorId, Ctx, FlatId, Vec3 } from '../contract';
 import { DOORS, PANEL, ROOM } from '../layout';
 import type { HeroX } from '../hero';
+import { job } from '../rules/job';
 import { bored } from '../comedy/bored';
 import { atDoor } from './nav';
 import { DT, face, say, scripted, wait, walkBoth, walkTo, type Script } from './script';
@@ -47,7 +48,7 @@ export function options(w: Town, m: Mind): Task[] {
   });
 
   /* standing about by her own door, the way she does it */
-  if (roam && lvl < 5 && m.fear < 25) add({ id: 'hang', mood: 'calm', score: (w.t > 8 ? 15 : 0) + (w.dark.size > 1 && m.candle ? 22 : 0) + m.nosy * 0.12, max: rnd(22, 38) }, function* () {
+  if (roam && lvl < 5 && m.fear < 25) add({ id: 'hang', mood: 'calm', score: (w.t > 8 ? 15 : 0) + (w.dark.size > 1 && m.candle ? 20 : 0) + m.nosy * 0.08, max: rnd(22, 38) }, function* () {
     const side = pick([-0.72, 0.72]), at = w.spot(m, atDoor(f, 0.36, side), 1.5); w.pose(m, hands()); if (inside) { w.ajar(m, 0.45); yield* wait(0.8, () => { m.look = 'hero'; }); }
     if (!(yield* walkTo(w, m, at, 0.16))) return false; m.nosy = Math.max(0, m.nosy - 15);
     for (let n = 0; n < 5; n++) {
@@ -74,11 +75,46 @@ export function options(w: Town, m: Mind): Task[] {
     yield* wait(rnd(4, 7), () => { m.look = 'hero'; m.nosy = Math.max(0, m.nosy - DT * 9); }); w.pose(m, m.candle ? 'candle' : 'shrug'); yield* wait(0.9);
   });
 
+  /* the last act. A fuse can be had from a neighbor: Valya gives hers for a kind face, Olga wants something for it */
+  const act = job(c), ringing = w.rings.get(f), rang = !!ringing && w.t - ringing.t < 8;
+  if (id !== 'tikhon' && act.id === 'fuse' && !w.lent && !heldFuse(w) && m.fear < 45 && (rang || (id === 'valya' && act.stall > 45))) add({ id: 'lend', mood: 'helping', score: 58, max: 55, firm: true, about: 'hero', end() { if (m.item === 'fuse-lent') w.drop(m); w.pose(m, 'none'); } }, function* () {
+    w.lent = true; w.rings.delete(f); if (inside) { yield* walkTo(w, m, atDoor(f, -0.62, 0.05), 0.16, undefined, 6); w.c.world.setDoor(f, 1); m.doorAsk = w.t; yield* wait(0.5, () => { m.look = 'hero'; m.doorAsk = w.t; }); yield* walkTo(w, m, atDoor(f, 0.4), 0.18, 0.7, 7, () => 'hero'); }
+    face(m, hero.pelvis()); yield* say(w, m, id === 'olga' ? 'wantsfor' : 'lend', 0, 'hero', 'offer', 'offer', 0.2); w.tell(id, 'lendfuse', 'hero'); yield; yield; yield;
+    if (!c.world.interactables.has('fuse-lent')) return; w.take(m, 'fuse-lent'); w.pose(m, 'offer'); let paid = id !== 'olga';
+    yield* wait(26, () => {
+      m.look = 'hero'; if (Math.abs(wrap(b.yaw(hero.pelvis()) - b.heading)) > 0.4) face(m, hero.pelvis()); w.pose(m, 'offer'); if (m.item !== 'fuse-lent') return true;
+      if (!paid && b.far(hero.pelvis()) < 1.5) for (const s of ['L', 'R'] as const) { const x = hero.held(s); if (x && !KEEPS.test(x)) { hero.release(s); paid = true; m.joy = 3; w.bark(id, 'traded', 0); w.tell(id, 'traded', 'hero'); break; } }
+      return false;
+    });
+    if (m.item === 'fuse-lent') { yield* say(w, m, 'bye', 0, 'hero', 'dismiss'); return; } // it ends up on the east table
+    if (!paid) { m.grudge.hero = Math.min(100, m.grudge.hero + 18); w.heat(5, "Took Olga's fuse"); yield* say(w, m, 'stolen', 0.7, 'hero', 'point', 'hips'); } else yield* say(w, m, 'bye', 0, 'hero', 'shrug');
+  });
+  /* he rings, and Tikhon sees his light */
+  if (id === 'tikhon' && act.id === 'thanks' && rang) add({ id: 'thank', mood: 'curious', score: 74, max: 60, firm: true, about: 'hero', end() { w.thanking = false; } }, function* () {
+    w.thanking = true; w.rings.delete(f); w.tell(id, 'thanking', 'hero'); const lamp: Vec3 = [DOORS[f].pos[0], 2.6, DOORS[f].pos[2] - 0.9];
+    if (inside) { yield* walkTo(w, m, atDoor(f, -0.62, 0.05), 0.16, undefined, 6); w.c.world.setDoor(f, 1); m.doorAsk = w.t; yield* wait(0.5, () => { m.doorAsk = w.t; }); yield* walkTo(w, m, atDoor(f, 0.42), 0.18, 0.7, 7, () => 'hero'); }
+    face(m, lamp); w.pose(m, 'gasp'); yield* wait(1.6, () => { m.look = lamp; }); face(m, hero.pelvis());
+    for (let n = 0; n < 2 && w.powered('f12'); n++) { yield* say(w, m, 'thanked', 0, 'hero', n ? 'talk' : 'clap', 'none', 1); m.look = lamp; yield* wait(0.8); }
+    if (w.powered('f12')) { m.joy = 6; w.pose(m, 'clap'); w.tell(id, 'thanked', 'hero'); yield* wait(3, () => { m.look = 'hero'; }); return; }
+    w.pose(m, 'facepalm'); w.tell(id, 'notlit', 'hero'); yield* say(w, m, 'notlit', 0.4, 'hero', 'shrug', 'hips');
+  });
+  /* and Olga, who hears every hum, goes to end it. Slowly; standing in her way or looking at her is enough */
+  if (id === 'olga' && (act.id === 'thanks' || act.id === 'hold') && (c.world as { fuse?: unknown }).fuse && !w.hummed && w.powered('f12') && w.t - w.litAt > 6 && m.fear < 45 && w.police === 'none') {
+    const seen = () => !hero.fallen && (flat(hero.pelvis(), b.pos) < 1 || (flat(hero.pelvis(), b.pos) < 2 && lookedAt(w, b.pos)));
+    add({ id: 'hum', mood: 'angry', score: 64, max: 30, end() { dir.endCrisis('sneak'); b.gestures.hold = {}; } }, function* () {
+      w.hummed = true; dir.beginCrisis('sneak'); w.pose(m, 'hips'); yield* say(w, m, 'hum', 0.2, 'tikhon', 'point', 'none', 0.2); let hit = false;
+      for (let t = 0; b.far(AT_PANEL) > 0.75 && t < 16; t += DT) { m.look = PANEL.pos; if (seen() && b.far(AT_PANEL) < 1.8) { hit = true; break; } if (w.go(m, w.nav.snap(AT_PANEL), 0.3, DT, 0.55) === 'stuck') { hit = true; break; } yield; }
+      if (!hit) { b.stand(Math.PI); w.pose(m, 'reach'); yield* wait(2.4, () => { m.look = PANEL.pos; return (hit = seen()); }); }
+      if (hit) { w.tell(id, 'caught', 'hero'); m.look = 'hero'; yield* say(w, m, 'humcaught', 0.2, 'hero', 'shrug', 'fold'); return; }
+      w.tell(id, 'sabotage'); w.report({ kind: 'sabotage', actor: 'olga', pos: [...b.pos], loud: 0 }); w.pose(m, 'dismiss'); yield* wait(1);
+    });
+  }
+
   /* somebody rang: she answers her own door */
   { const ring = w.rings.get(f); if (ring && w.t - ring.t < 6 && ready('answer')) add({ id: 'answer', mood: ring.n >= 3 ? 'angry' : 'curious', score: 41, max: 18 }, function* () {
     const many = ring.n >= 3; w.rings.delete(f); if (!inside) { m.look = DOORS[f].pos; yield* wait(0.7); yield* say(w, m, 'curious', 0, 'hero', 'shrug'); return; }
     yield* walkTo(w, m, atDoor(f, -0.62, 0.05), 0.16); w.c.world.setDoor(f, 1); m.doorAsk = w.t; w.tell(id, 'answer', 'hero'); yield* wait(0.7, () => { m.look = 'hero'; m.doorAsk = w.t; });
-    yield* walkTo(w, m, atDoor(f, 0.2), 0.16, 0.6, 5, () => 'hero'); b.stand(DOORS[f].yaw); yield* say(w, m, many ? 'bellagain' : 'bell', many ? 0.2 : 0, 'hero', many ? 'wag' : 'hips', 'fold', 2); if (many) { yield* say(w, m, 'bye', 0.1, 'hero', 'dismiss'); m.cool.set('answer', w.t + 25); }
+    yield* walkTo(w, m, atDoor(f, 0.2), 0.16, 0.6, 5, () => 'hero'); b.stand(DOORS[f].yaw); yield* say(w, m, many ? 'bellagain' : id === 'tikhon' && act.id === 'fuse' ? 'advice' : 'bell', many ? 0.2 : 0, 'hero', many ? 'wag' : 'hips', 'fold', 2); if (many) { yield* say(w, m, 'bye', 0.1, 'hero', 'dismiss'); m.cool.set('answer', w.t + 25); }
     else yield* wait(2.5, () => { m.look = 'hero'; });
   }); }
 
@@ -99,7 +135,7 @@ export function options(w: Town, m: Mind): Task[] {
 
   /* anger: at each other */
   for (const o of others) {
-    const g = m.grudge[o.id], base = m.p.dislikes[o.id] ?? 0; if (g < base + 18 || m.fear > 45 || !free(w, o) || !dir.roomFor(id, o.id) || dir.crisis?.id === 'sneak') continue;
+    const g = m.grudge[o.id], base = m.p.dislikes[o.id] ?? 0; if (g < base + 18 || m.fear > 45 || !free(w, o) || dir.crisis?.id === 'sneak' || !ready(`blame:${o.id}`) || !dir.roomFor(id, o.id)) continue;
     const push = g > 78 && m.p.bold > 0.5 && dir.mayCrisis() && ready('shove:any');
     add({ id: `blame:${o.id}`, mood: g > 65 ? 'furious' : 'angry', score: 26 + (g - base) * 0.5, max: 38, about: o.id }, function* () {
       rest(`blame:${o.id}`, rnd(28, 40)); const stop = join(w, m, o, 39);
@@ -203,7 +239,7 @@ export function options(w: Town, m: Mind): Task[] {
   /* whispering: spreads grudges, never exactly right. They stop when he looks */
   { const fact = m.facts.filter((x) => x.culprit && Math.abs(x.sev) >= 3 && w.t - x.t < 80 && others.some((o) => !x.told.has(o.id) && o.id !== x.culprit)).pop();
     const o = others.filter((x) => (!fact || (!fact.told.has(x.id) && x.id !== fact.culprit)) && free(w, x) && m.grudge[x.id] < (m.p.dislikes[x.id] ?? 0) + 30 && x.grudge[id] < (x.p.dislikes[id] ?? 0) + 18 && (fact || w.onLanding(x.body.pos))).sort((x, y) => b.far(x.body.pos) - b.far(y.body.pos))[0];
-    if (o && m.fear < 35 && dir.roomFor(id, o.id) && (fact || (w.t > 30 && roam)) && dir.phase !== 'crisis') add({ id: 'gossip', mood: 'curious', score: (fact ? 21 : 13) + m.p.nosy * 12, max: 34, about: o.id }, function* () {
+    if (o && m.fear < 35 && ready('gossip') && dir.fits([id, o.id]) && (fact || (w.t > 30 && roam)) && dir.phase !== 'crisis') add({ id: 'gossip', mood: 'curious', score: (fact ? 21 : 13) + m.p.nosy * 12, max: 34, about: o.id }, function* () {
       rest('gossip', rnd(34, 50)); o.cool.set('gossip', w.t + 25); const stop = join(w, m, o, 38);
       try {
         w.pair(m, o, 0.78, w.inside(o, o.body.pos) ? w.stoop(o) : o.body.pos); w.pose(m, hands()); if (!(yield* walkBoth(w, m, o))) return false; w.tell(id, 'gossip', fact?.culprit ?? 'hero');
@@ -250,7 +286,7 @@ export function options(w: Town, m: Mind): Task[] {
   }); }
 
   /* Tikhon has grown to like the dark */
-  if (id === 'tikhon' && w.powered('f12') && w.sabotages < 2 && !(c.world as { letterGiven?: boolean }).letterGiven && w.t - w.litAt > 1.5 && m.fear < 40 && w.police === 'none' && (dir.crisis === null || dir.crisis.id === 'sneak') && dir.mercy < 0.8) {
+  if (id === 'tikhon' && w.powered('f12') && act.id !== 'lit' && !w.thanking && w.sabotages < 2 && !(c.world as { letterGiven?: boolean }).letterGiven && w.t - w.litAt > 1.5 && m.fear < 40 && w.police === 'none' && (dir.crisis === null || dir.crisis.id === 'sneak') && dir.mercy < 0.8) {
     const watched = () => !hero.fallen && flat(hero.pelvis(), b.pos) < 1.7 && (flat(hero.pelvis(), b.pos) < 1 || lookedAt(w, b.pos));
     add({ id: 'sneak', mood: 'calm', score: 47, max: 20, end() { dir.endCrisis('sneak'); rest('sneak', 12); } }, function* () {
       dir.beginCrisis('sneak'); w.bark(id, 'sneak', 0, 6); w.pose(m, 'behind'); w.tell(id, 'sneak'); // hands behind his back, humming, looking everywhere but there
@@ -289,6 +325,9 @@ export function near(w: Town, m: Mind, p: Vec3, d: number): Vec3 {
   for (const k of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) { const q: Vec3 = [p[0] + Math.sin(a + k) * d, 0, p[2] + Math.cos(a + k) * d]; if (w.nav.isFree(q) && w.onLanding(q)) return q; }
   return w.nav.snap(p);
 }
+/** what he does not trade away: the job, and the bottle the regulation asks for */
+const KEEPS = /^(bottle|glass|fuse|tape|wire|test-lamp|lamp-clip|plug|toolbag|fork)/;
+const heldFuse = (w: Town): boolean => (['L', 'R'] as const).some((s) => /^fuse/.test(w.c.hero.held(s) ?? '')) || !!(w.c.world as { fuse?: { good: boolean } }).fuse?.good;
 function lookedAt(w: Town, p: Vec3): boolean { const h = heroX(w.c), q = h.pelvis(); return Math.abs(wrap(Math.atan2(p[0] - q[0], p[2] - q[2]) - h.heading)) < 1.1; }
 
 /** Nine seconds on the phone. Shove her, take the phone or cut the power and nobody comes. */

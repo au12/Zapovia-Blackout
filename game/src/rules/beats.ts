@@ -7,16 +7,22 @@ import { job, type Job } from './job';
 type Beat = Pick<Job, 'id' | 'act' | 'title' | 'tip' | 'target'> & { plain: string };
 const beat = (act: Job['act'], id: string, title: string, tip: string, target: string | null, plain: string): Beat => ({ act, id, title, tip, target, plain });
 export class Beats {
-  rang = false; refused = false; measured = false; lit = false; diagnosed = false; livePart = false;
+  rang = false; refused = false; measured = false; lit = false; diagnosed = false; livePart = false; /** Tikhon has come out to look */ thanking = false;
   private last = ''; private stall = 0; private falls: number[] = []; private worst = 0;
   constructor(private readonly c: Ctx) {}
-  reset(): void { this.rang = this.refused = this.measured = this.lit = this.diagnosed = this.livePart = false; this.last = ''; this.stall = this.worst = 0; this.falls = []; Object.assign(job(this.c), this.now(10), { stall: 0, highlight: null, plain: null, mercy: 0 }); }
+  reset(): void { this.rang = this.refused = this.measured = this.lit = this.diagnosed = this.livePart = this.thanking = false; this.last = ''; this.stall = this.worst = 0; this.falls = []; Object.assign(job(this.c), this.now(10), { stall: 0, highlight: null, plain: null, mercy: 0 }); }
   /** something went right */
   moved(): void { this.stall = 0; }
   fell(): void { this.falls.push(this.c.state.time); if (this.falls.length > 8) this.falls.shift(); }
 
   now(left: number): Beat {
-    const { c } = this, m = c.state.measures, w = c.world as WorldX, x = c.circuit as CircuitX, p = w.panel, items = w.interactables, held = (id: string) => c.hero.held('L') === id || c.hero.held('R') === id;
+    const { c } = this, m = c.state.measures, w = c.world as WorldX, x = c.circuit as CircuitX, p = w.panel, fuse = w.fuse, items = w.interactables, held = (id: string) => c.hero.held('L') === id || c.hero.held('R') === id;
+    if (!p) return c.circuit.flatPowered('f12') ? beat(5, 'hold', 'Keep flat 12 lit', '', null, '') : beat(1, 'bell', "Ring flat 12's bell", '', 'bell-f12', ''); // a stand-in world
+    if (fuse && c.circuit.flatPowered('f12')) {
+      if (!fuse.good && !p.plugIn('socket-f12')) return beat(5, 'lit', 'Flat 12 has light', 'Stand back. Admire.', null, 'Nothing to do for a moment. Enjoy it.');
+      if (this.thanking) return beat(5, 'hold', 'Keep it lit while he looks', 'Watch the breakers. Trust nobody.', 'breaker-f12', 'Stay near the cabinet and face whoever walks up to it.');
+      return beat(5, 'thanks', "Ring flat 12's bell", 'He should see this himself.', 'bell-f12', 'Walk to the right-hand door in the back wall and press the white button beside it.');
+    }
     if (c.circuit.flatPowered('f12')) return beat(5, 'hold', `Keep flat 12 lit: ${Math.max(0, Math.ceil(left))} s`, 'Watch the breakers. Trust nobody.', 'breaker-f12', 'Stay in front of the cabinet and face it. Tikhon will try to switch flat 12 off.');
     const measure = (act: Job['act'], n: number, what: string): Beat => {
       const has = held('bottle') || held('glass');
@@ -42,6 +48,12 @@ export class Beats {
     if (at?.startsWith('stud-l')) return beat(3, 'wrong', 'That stud is live', 'Two lives do not make a neutral.', 'wire-n12', 'Pull the blue wire off and try a stud in the lower row.');
     if (b !== 'on' && !lead) return beat(this.lit ? 5 : 3, 'breaker', "Flat 12's breaker is down", b === 'tripped' ? 'Down first, then up.' : 'Push it up. Somebody helped.', 'breaker-f12', 'The middle small lever in the top row. Take it and push it up.');
     if (main && p.ends.get('wire-n0') && !p.ends.get('wire-n0')!.at) return beat(3, 'riser', 'Put the main neutral back', 'The lamps are getting ideas.', held('wire-n0') ? 'stud-n0' : 'wire-n0', 'The dark blue wire, bottom right. Take it and hold it on the stud above it.');
+    if (fuse?.blown && !fuse.good && !lead) {
+      const got = ['fuse-lent', 'fuse-spare', 'fork', 'sausage'].find(held), there = ['fuse-lent', 'fuse-spare'].find((i) => items.has(i));
+      if (fuse.inside === 'sausage') return beat(5, 'fuse', 'A sausage is not a fuse', 'It is, however, cooking.', 'fuse-holder', 'Take it out again and look for something made of metal.');
+      return got ? beat(5, 'fuse', "Put it into flat 12's fuse holder", 'Under the burnt stud.', 'fuse-holder', 'Hold it on the white holder in the cabinet, left half, below the studs.')
+        : beat(5, 'fuse', 'The fuse blew. Find another', 'A spare, a neighbor, or something metal.', there ?? 'fuse-spare', 'There is a spare on the left table. Or ring flat 11 or 13 and ask. Or use the fork.');
+    }
     if (at === 'stud-n12' && !p.taped.has('stud-n12')) return beat(3, 'burnt', 'It glows. It does not shine', held('tape') ? 'Hold the tape on that stud.' : 'That stud is burnt. Tape, or a better stud.', held('tape') ? 'stud-n12' : 'tape', held('tape') ? 'Hold the tape against the wire for two seconds.' : 'Tape is on the left table. Or pull the wire off and put it on the green earth stud.');
     if (!at && !this.diagnosed && !held('wire-n12') && !this.lit && !lead) {
       if (!held('test-lamp')) return beat(2, 'lamp', 'Take the test lamp', 'On the shelf under the cabinet.', 'test-lamp', 'Reach for the yellow lamp on the little shelf below the cabinet.');
@@ -52,8 +64,8 @@ export class Beats {
   }
   step(left: number, dt: number): void {
     const w = this.c.world as WorldX, p = w.panel, j = job(this.c), b = this.now(left);
-    if (w.testLamp > 0.5) { if (p.probe === 'stud-l12') { if (!this.livePart) this.c.bus.emit('prop:use', { id: 'found-live', by: 'hero' }); this.livePart = true; } else if (p.probe === 'wire-n12' && !this.diagnosed) { this.diagnosed = true; this.c.bus.emit('prop:use', { id: 'found-fault', by: 'hero' }); } }
-    if (p.ends.get('wire-n12')?.clamped) this.diagnosed = true;
+    if (p && w.testLamp > 0.5) { if (p.probe === 'stud-l12') { if (!this.livePart) this.c.bus.emit('prop:use', { id: 'found-live', by: 'hero' }); this.livePart = true; } else if (p.probe === 'wire-n12' && !this.diagnosed) { this.diagnosed = true; this.c.bus.emit('prop:use', { id: 'found-fault', by: 'hero' }); } }
+    if (p?.ends.get('wire-n12')?.clamped) this.diagnosed = true;
     const key = b.id; this.stall = key === this.last && b.id !== 'hold' ? this.stall + dt : 0; this.last = key; this.worst = Math.max(this.worst, this.stall);
     const t = this.c.state.time, bad = this.falls.filter((f) => t - f < 120).length;
     const mercy = this.worst > 240 || bad >= 6 ? 2 : this.worst > 120 || bad >= 3 ? 1 : 0;

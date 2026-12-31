@@ -6,7 +6,7 @@ import { Bored } from './bored';
 import { GENNADY, poolFor, type Line, type Voice } from '../story/lines';
 
 /** 3 = must be heard, 2 = matters, 1 = chatter */
-const TOP = new Set(['arrive', 'reach', 'hold', 'shaken', 'called', 'haul', 'letgo', 'shield', 'caught', 'blackout']);
+const TOP = new Set(['arrive', 'reach', 'hold', 'shaken', 'called', 'haul', 'letgo', 'shield', 'caught', 'blackout', 'lend', 'wantsfor', 'thanked', 'notlit', 'traded', 'stolen']);
 const LOW = new Set(['mutter', 'curious', 'gossip', 'gossipback', 'candle', 'sulk', 'calm', 'drink', 'sneak', 'film', 'notes', 'thanks', 'whisper', 'whisperback', 'comfort', 'comforted', 'toy', 'toyjoin', 'peek', 'bye', 'gasp']);
 const FLATS: FlatId[] = ['f11', 'f12', 'f13', 'f14', 'f16'];
 const GAP = 0.9, SAME = 4, WAIT = 2.5, RUN = 4, HUSH = 4.5, IDLE = 16;
@@ -72,6 +72,7 @@ export function createComedy(): Module & { readonly bored: { kind: string; t: nu
       return;
     }
     switch (id) {
+      case 'fuse-in': return ask('hero', 'fusein', 2, 0.4); case 'fork-in': return ask('hero', 'forkin', 2, 0.4); case 'sausage-in': return ask('hero', 'sausagein', 2, 0.4); case 'sausage-cooked': return ask('hero', 'sausagecooked', 3, 0.5);
       case 'sign': return ask('hero', 'sign', 3, 0.4); case 'found-live': return ask('hero', 'foundlive', 3, 0.3); case 'found-fault': return ask('hero', 'foundfault', 3, 0.3);
       case 'mailbox': return plays('mail', 1.5, 2, 0.5); case 'letter-found': return ask('hero', 'letterfound', 3, 3.4); case 'letter': ask('hero', 'letter', 2, 3); return ask('tikhon', 'letter', 3, 0.6);
       case 'calendar': return plays('calendar', 1.5, 2); case 'housephone': return plays('housephone', 3, 2, 0.1);
@@ -101,7 +102,7 @@ export function createComedy(): Module & { readonly bored: { kind: string; t: nu
         b.on('hero:drink', () => ask('hero', 'drink', 2, 0.6)), b.on('hero:tea', () => ask('hero', 'tea', 2, 0.6)),
         b.on('hero:bow', () => { if (bows++ % 3 === 0) ask('hero', 'bow', 2, 0.5); }),
         b.on('hero:grab', (e) => { const k = once[e.id]; if (k) ask('hero', k, 1, 0.4); else if (c.world.interactables.get(e.id)?.owner && c.rng() < 0.4) ask('hero', 'grab', 1, 0.4); }),
-        b.on('prop:use', (e) => { if (e.id === 'bulb-f12') ask('tikhon', 'bulb', 2, 0.5); if (e.id === 'switch-landing' && e.by === 'olga') { if (clock - (toy.get('lights') ?? -99) > 6) { toy.set('lights', clock); ask('olga', 'lights', 2, 0.2); } } if (e.by !== 'hero') return; if (e.id === 'colander') ask('hero', 'colander', 2, 0.4); used(e.id); }),
+        b.on('prop:use', (e) => { if (e.id === 'fuse-blown') ask('hero', 'fuseblown', 3, 1); if (e.id === 'bulb-f12') ask('tikhon', 'bulb', 2, 0.5); if (e.id === 'switch-landing' && e.by === 'olga') { if (clock - (toy.get('lights') ?? -99) > 6) { toy.set('lights', clock); ask('olga', 'lights', 2, 0.2); } } if (e.by !== 'hero') return; if (e.id === 'colander') ask('hero', 'colander', 2, 0.4); used(e.id); }),
         b.on('prop:break', () => ask('hero', 'break', 1, 1.4)), b.on('spark', (e) => { if (e.power > 0.3 && c.rng() < 0.35) ask('hero', 'spark', 1, 0.7); }),
         b.on('section:refused', () => ask('hero', 'refused', 2, 0.5)), b.on('section:open', () => ask('hero', 'open', 2, 0.6)),
         b.on('terminal:connect', () => { if (c.state.time < 1) return; ask('hero', 'connect', 2, 0.5); if (c.rng() < 0.35) ask('professor', 'connect', 2, 3); }),

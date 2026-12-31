@@ -5,7 +5,7 @@ import type { SimX } from '../sim';
 import { activeMode, aimPoint, aimRay, lookYaw } from '../camera';
 import { BODY, createHeroBody, type HeroBody } from './body';
 import { bored } from '../comedy/bored';
-import { weight } from '../input/cursor';
+import { thirsty, weight } from '../input/cursor';
 import { Gait } from './gait';
 import { HandSpring, Still } from './hands';
 import { TUNE } from './tuning';
@@ -54,7 +54,7 @@ interface Arm { spring: HandSpring; press: number; was: boolean; held: HeroItem 
   spent: boolean; /** what the label said when the key went down */ said: HeroItem | null; /** nearest the hand has come, for how long it came no nearer, and a pause to try again */ best: number; stuck: number; rest: number; face: number; /** the switch position when he took hold of a lever */ lever: string | null }
 
 export function createHero(): Module & HeroX {
-  let c: Ctx, sim: SimX, body: HeroBody, stage: Stage = 0;
+  let c: Ctx, sim: SimX, body: HeroBody, stage: Stage = 0, /** the stage as his body feels it: a measure takes a while to arrive */ level = 0, help = 1, flail = 0, heldKey = 0;
   const gait = new Gait(), still = new Still(), off: (() => void)[] = [];
   const arm = (): Arm => ({ spring: new HandSpring(), press: 0, was: false, held: null, closing: null, target: null, sip: 0, dry: false, rel: null, recent: null, recentT: 0, aim: null, nearT: 0, heldT: 0, latch: null, key: false, keyT: 0, spent: false, said: null, best: 9, stuck: 0, rest: 0, face: 0, lever: null });
   const arms: Record<Side, Arm> = { L: arm(), R: arm() };
@@ -104,7 +104,7 @@ export function createHero(): Module & HeroX {
     const ray = aimRay(c), a = arms[s], surface = aimPoint(c), depth = dist(surface, ray.origin), sh = shoulder(s);
     const perp = (p: Vec3): [number, number] => { const v = sub(p, ray.origin), t = v[0] * ray.dir[0] + v[1] * ray.dir[1] + v[2] * ray.dir[2]; return [dist(p, add(ray.origin, mul(ray.dir, t))), t]; };
     if (a.held?.drink || (a.held as { wear?: boolean } | null)?.wear) {
-      const own = activeMode(c) === 'bodycam' ? c.input.aim[1] > TUNE.mouth.view : perp(body.head())[0] < TUNE.mouth.catch;
+      const own = activeMode(c) === 'bodycam' ? c.input.aim[1] > TUNE.mouth.view : perp(body.head())[0] < TUNE.mouth.catch * (thirsty(c) ? 1 : 0.75);
       if (own) return { point: a.held!.drink ? mouth() : add(body.head(), [0, 0.16, 0]), item: null, face: true };
     }
     let best: HeroItem | null = null, score = 1, at: Vec3 = surface, far: HeroItem | null = null, farScore = 1;
@@ -198,7 +198,7 @@ export function createHero(): Module & HeroX {
     const p = pick(s);
     a.face = p.face && (on || !(c.input.legL || c.input.legR)) ? a.face + dt : 0; // the pointer crossing his face on the way somewhere is not a drink
     if ((!p.face && c.state.cut === 'none') || (on && a.press <= dt)) a.dry = false; // one lift, one measure: look away, or press again, for the next
-    if (p.face && !a.dry && (on || a.face > TUNE.mouth.dwell)) return { goal: p.point, p };
+    if (p.face && !a.dry && (on || (it.drink !== 'vodka' || thirsty(c)) && a.face > TUNE.mouth.dwell)) return { goal: p.point, p };
     const reach = dist(p.point, sh);
     if (p.item && reach < TUNE.hand.shoulderToPalm + 0.12) return { goal: p.point, p };
     const walking = gait.legL || gait.legR, fx = Math.sin(h), fz = Math.cos(h);
@@ -280,7 +280,7 @@ export function createHero(): Module & HeroX {
     if (!goal) { a.spring.reset(); a.rel = null; return null; }
     // wild on the way, calm on arrival: near what he wants the hand always settles
     const dock = !!a.closing || a.lever !== null || (!!a.aim && dist(a.aim.gripPoint(), body.hand(s)) < TUNE.hand.dock) || (!!a.held && use && dist(goal, body.hand(s)) < TUNE.hand.dock);
-    return a.spring.step(goal, body.hand(s), dock ? 0 : stage, settled || dock, dt);
+    return a.spring.step(goal, body.hand(s), dock ? 0 : level, settled || dock, dt);
   }
   function sipping(s: Side, dt: number): void {
     const a = arms[s], kind = a.held?.drink;
@@ -299,9 +299,10 @@ export function createHero(): Module & HeroX {
       if (rising) { rising = false; rise.done = 0; rise.failed++; lastKey = null; } // the body could not make it
       downFor += dt;
       for (const s of SIDES) if (now[s] && !keys[s]) {
-        if (stage >= 2 && (s === lastKey || now.L && now.R)) { rise.done = Math.max(0, rise.done - 1); rise.failed++; lastKey = null; sim.impulse(body.part('pelvis'), [0, 18, 0]); }
-        else { rise.done++; lastKey = s; sim.impulse(body.part('spine_upper'), [0, 26, 0]); }
+        rise.done++; lastKey = s; sim.impulse(body.part('spine_upper'), [0, 26, 0]);
       }
+      // holding a key works as well as tapping
+      heldKey = now.L || now.R ? heldKey + dt : 0; if (heldKey > TUNE.rise.push) { heldKey = 0; rise.done++; }
       if (!rescued && (rise.failed >= TUNE.rise.tries || downFor > TUNE.rise.giveUp)) {
         rescued = true; c.bus.emit('npc:event', { npc: 'valya', kind: 'rescue', about: 'hero' });
       }
@@ -315,12 +316,12 @@ export function createHero(): Module & HeroX {
   /* ---- feet: what the player gets for free ---- */
   /** the thing a tapped hand waits for */
   function armedFor(): HeroItem | null { for (const s of [lastHand, lastHand === 'L' ? 'R' : 'L'] as Side[]) { const l = arms[s].latch?.item; if (l && !arms[s].held) return l; } return null; }
-  /** Almost there and nobody on the keys: he turns and takes the last short steps by himself. Not at stage 3. */
+  /** Almost there and nobody on the keys: he turns and takes the last short steps by himself. */
   function shuffle(goal: HeroItem | null, busy: boolean, dt: number): Side | null {
     if (busy) move = null;
     if (move && ((move.t += dt) > 5 || body.fallen || !alive(move.item) || !armedFor() || Math.hypot(move.to[0] - body.pelvis()[0], move.to[2] - body.pelvis()[2]) < 0.14)) move = null;
     if (!move && goal && !busy && !body.fallen && tooClose(goal)) place(goal, arms.L.latch?.item === goal ? 'L' : 'R');
-    if (busy || !goal || (stage === 3 && !move) || body.fallen) { autoLeg = null; autoWait = 0; return null; }
+    if (busy || !goal || body.fallen) { autoLeg = null; autoWait = 0; return null; }
     if (autoLeg) { if ((autoLeg.t += dt) < 0.28) return autoLeg.s; autoWait = 0.12; lastAuto = autoLeg.s; autoLeg = null; return null; }
     if ((autoWait -= dt) > 0 || body.legs.L.phase !== 'stand' || body.legs.R.phase !== 'stand') return null;
     const g = goal.gripPoint(), p = body.pelvis(), d = Math.hypot(g[0] - p[0], g[2] - p[2]), turn = Math.abs(wrap(Math.atan2(g[0] - p[0], g[2] - p[2]) - body.heading));
@@ -360,11 +361,11 @@ export function createHero(): Module & HeroX {
     return near;
   }
   function stride(s: Side): { lift: number; swing: number } {
-    const G = TUNE.gait, t = Math.min(1, gait.up[s] / G.strideTime[stage]!), room = stage === 3 ? 1 : Math.max(0, Math.min(1, (ahead - G.stop) / (G.brake - G.stop)));
+    const G = TUNE.gait, t = Math.min(1, gait.up[s] / G.strideTime[stage]!), room = Math.max(0, Math.min(1, (ahead - G.stop) / (G.brake - G.stop)));
     const mv = moving(); if (mv) return { lift: 1, swing: mv.swing };
     // the wall with the cabinet: his toes keep their distance, but along it and away from it he walks freely
     const z = body.pelvis()[2], north = -Math.cos(body.heading), left = z - G.wall;
-    if (stage < 3 || z < G.wall + 0.2) if (north > 0.25) return { lift: 1, swing: left < -0.08 ? Math.max(-0.5, left * 2) : Math.min(room * (0.6 + 0.4 * t), Math.max(0, left / (BODY.stepLength * north))) };
+    if (north > 0.25) return { lift: 1, swing: left < -0.08 ? Math.max(-0.5, left * 2) : Math.min(room * (0.6 + 0.4 * t), Math.max(0, left / (BODY.stepLength * north))) };
     return { lift: 1, swing: room * (0.6 + 0.4 * t) };
   }
 
@@ -408,18 +409,18 @@ export function createHero(): Module & HeroX {
     },
     reset() {
       for (const s of SIDES) { Object.assign(arms[s], arm()); ghosts[s].clear(); }
-      stage = 0; gait.reset(); still.t = 0; autoLeg = null; move = null; autoWait = 0; ahead = 9; lastHand = 'R'; bowIn = -1; bowLeft = 0; bowAgo = 99; clock = 0; rescued = rising = false; downFor = 0; keys = { L: false, R: false };
+      stage = 0; level = 0; help = 1; flail = heldKey = 0; gait.reset(); still.t = 0; autoLeg = null; move = null; autoWait = 0; ahead = 9; lastHand = 'R'; bowIn = -1; bowLeft = 0; bowAgo = 99; clock = 0; rescued = rising = false; downFor = 0; keys = { L: false, R: false };
       Object.assign(rise, { done: 0, failed: 0, need: TUNE.rise.presses[0]! });
       body.reset(HERO_START, Math.PI);
     },
     fixed(dt) {
       const i = c.input, m = body.cmd, T = TUNE;
-      clock += dt; bowAgo += dt;
+      clock += dt; bowAgo += dt; level += Math.max(-dt, Math.min(dt, stage - level)) / T.stage.seep; if (Math.abs(stage - level) < 0.01) level = stage;
       const settled = still.step(i.aim, dt);
       if (bowIn >= 0 && (bowIn -= dt) < 0) { bowIn = -1; bowLeft = T.bow.sec; bowAgo = 0; c.bus.emit('hero:bow', {}); }
       bowLeft = Math.max(0, bowLeft - dt);
 
-      const beat = stage === 3 ? Math.sin((2 * Math.PI * clock) / T.beat.period) : 0;
+      const beat = level > 2 ? Math.sin((2 * Math.PI * clock) / T.beat.period) * Math.min(1, level - 2) : 0;
       if (body.fallen) { updateRise(dt); m.legL = m.legR = false; m.sway = [0, 0]; m.roll = 0; }
       else {
         const goal = armedFor(), g = goal?.gripPoint(), p = body.pelvis();
@@ -436,26 +437,27 @@ export function createHero(): Module & HeroX {
         m.roll = -T.beat.roll * k; // the head goes where the weight goes
         keys = { L: i.legL, R: i.legR };
       }
-      m.stage = stage; m.bored = bored(c);
+      m.stage = level; m.bored = bored(c);
       m.lean = bowLeft > 0 ? 1 : (i.bow ? 1 : 0) - (i.lean ? 1 : 0);
       // both feet down and a hand at work: he braces, and the swaying waits
       const working = !m.legL && !m.legR && !body.fallen && body.legs.L.phase === 'stand' && body.legs.R.phase === 'stand' && SIDES.some(atWork);
       m.assist = Math.max(working ? T.hand.steady : 0.3, T.stage.assist[stage]! - T.gait.weaken * gait.wobble);
+      help += (m.assist - help) * Math.min(1, dt * (m.assist > help ? 8 : 3)); m.assist = help;
       if (move) m.assist = Math.max(m.assist, T.hand.steady); // finding his spot is housekeeping, not a test
       if (working && SIDES.some((s) => arms[s].aim || arms[s].closing || arms[s].held?.drink)) { m.sway = [m.sway[0] * T.beat.settled, m.sway[1] * T.beat.settled]; m.roll *= T.beat.settled; }
 
       leanIn = 0;
       const want: Record<Side, Vec3 | null> = { L: updateArm('L', settled, dt), R: updateArm('R', settled, dt) };
-      m.armL = m.armR = 1;
+      m.armL = m.armR = 1; flail += ((gait.wobble > 0.55 || gait.teeter > 0 ? 1 : 0) - flail) * Math.min(1, dt * 4);
       if (!body.fallen) for (const s of SIDES) {
         const o: Side = s === 'L' ? 'R' : 'L';
         if (want[s]) continue;
         if (stage >= 2 && (arms[o].was || c.input[o === 'L' ? 'handL' : 'handR']) && want[o]) { // the idle arm copies the working one
           want[s] = add(shoulder(s), mul(sub(want[o]!, shoulder(o)), T.hand.copy)); m[s === 'L' ? 'armL' : 'armR'] = 0.6;
-        } else if (gait.wobble > 0.5 && !arms[s].held) { // windmill
-          const h = body.heading, side = s === 'L' ? 1 : -1, w = clock * 13 + (s === 'L' ? 0 : 1.6);
+        } else if (flail > 0.03 && !arms[s].held) { // windmill, in slow round strokes
+          const h = body.heading, side = s === 'L' ? 1 : -1, w = clock * 6.5 + (s === 'L' ? 0 : 1.6);
           want[s] = add(shoulder(s), [Math.cos(h) * side * 0.42 + Math.sin(h) * Math.cos(w) * 0.2, 0.12 + Math.sin(w) * 0.25, -Math.sin(h) * side * 0.42 + Math.cos(h) * Math.cos(w) * 0.2]);
-          m[s === 'L' ? 'armL' : 'armR'] = 0.7;
+          m[s === 'L' ? 'armL' : 'armR'] = 0.7 * flail;
         }
       }
       if (m.lean === 0 && !body.fallen) m.lean = leanIn * T.hand.leanIn;

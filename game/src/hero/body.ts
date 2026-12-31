@@ -43,6 +43,7 @@ export const STYLE = [
   { width: 0.31, bend: 0.035, clear: 0.13, slouch: 3, nod: 5, twist: 9, hips: 9, drop: 7, roll: 8, swing: 38, arms: 17, dangle: 3, into: 4, trunk: 0.8, neck: 0.6, armTone: 0.7, over: 1 },
   { width: 0.26, bend: 0.06, clear: 0.15, slouch: 6, nod: 10, twist: 10, hips: 12, drop: 9, roll: 9, swing: 34, arms: 13, dangle: 6, into: 5, trunk: 0.55, neck: 0.3, armTone: 0.35, over: 1 },
 ];
+type Style = (typeof STYLE)[number];
 /** the rig's legs: hip joint from the pelvis center, bone lengths, ankle above the sole */
 const HIPX = 0.088, HIPY = -0.042, THIGH = 0.436, SHIN = 0.438, ANKLE = 0.069;
 const BALL: Vec3 = [0, -0.035, 0.06], HEEL: Vec3 = [0, -0.035, -0.11];
@@ -178,6 +179,12 @@ export class HeroBody {
   /** plans start from where he is */
   private replan(): void { for (const s of SIDES) { this.unpin(s); const g = this.groundOf(s); Object.assign(this.plan[s], newPlan(this.headingNow), { at: g, from: [...g], to: [...g] }); } this.hip = this.pelvis(); this.hipV = [0, 0, 0]; this.quiet = this.idle = this.stridePhase = this.list = 0; }
   private get stage(): number { return clamp(Math.round(this.cmd.stage ?? 0), 0, 3); }
+  /** how he moves right now, between two stages while a measure is still arriving */
+  private get style(): Style {
+    const x = clamp(this.cmd.stage ?? 0, 0, 3); if (x === this.styleAt) return this.styleNow; this.styleAt = x; const i = Math.min(2, Math.floor(x)), a = STYLE[i]!, b = STYLE[i + 1]!;
+    for (const k of Object.keys(a) as (keyof Style)[]) this.styleNow[k] = a[k] + (b[k] - a[k]) * (x - i); return this.styleNow;
+  }
+  private styleAt = -1; private styleNow: Style = { ...STYLE[0]! };
 
   /** Call once per fixed step, before sim.step. */
   update(dt: number): void {
@@ -312,7 +319,7 @@ export class HeroBody {
   private groundOf(s: Side): Vec3 { const f = this.foot(s), y = f[1] - this.soleY; return [f[0], this.grounded(s) && y < this.ground + 0.12 ? Math.max(0, y) : this.ground, f[2]]; }
   /** where this foot would land for a step of length k (1 = full), beside and ahead of the other */
   private landing(s: Side, k: number, yaw: number): Vec3 {
-    const o = this.plan[s === 'L' ? 'R' : 'L'].at, h = this.headingNow + yaw * 0.5, w = STYLE[this.stage]!.width * (s === 'L' ? 1 : -1), p = this.pelvis(), v = this.velocity(), sx = Math.sin(h), sz = Math.cos(h);
+    const o = this.plan[s === 'L' ? 'R' : 'L'].at, h = this.headingNow + yaw * 0.5, w = this.style.width * (s === 'L' ? 1 : -1), p = this.pelvis(), v = this.velocity(), sx = Math.sin(h), sz = Math.cos(h);
     const at = (p[0] - o[0] + v[0] * 0.2) * sx + (p[2] - o[2] + v[2] * 0.2) * sz; // where the hips will be, ahead of the standing foot
     const l = clamp(BODY.stepLength * k, at - BODY.maxLead, at + BODY.maxLead);
     return [o[0] + Math.cos(h) * w + Math.sin(h) * l, o[1], o[2] - Math.sin(h) * w + Math.cos(h) * l];
@@ -333,7 +340,7 @@ export class HeroBody {
   }
   private unpin(s: Side): void { const p = this.plan[s]; if (p.pin) { this.sim.breakJoint(p.pin.id); p.pin = null; } }
   private planFeet(dt: number): void {
-    const P = this.plan, L = this.legs, S = STYLE[this.stage]!;
+    const P = this.plan, L = this.legs, S = this.style;
     if (this.mode !== 'up') { for (const s of SIDES) { this.unpin(s); const p = P[s], g = this.groundOf(s); p.at = g; p.from = [...g]; p.to = [...g]; p.yaw = this.headingNow; p.air = 0; p.pitch = 0; p.auto = false; } return; }
     for (const s of SIDES) {
       const l = L[s], p = P[s], c = p.cmd, hurry = P[s === 'L' ? 'R' : 'L'].queued ? 1.7 : 1;
@@ -381,7 +388,7 @@ export class HeroBody {
   }
   /** The hips lead: over the standing foot before the other one leaves the floor, then ahead of it; between steps onto the new foot. */
   private planHips(dt: number): void {
-    const P = this.plan, L = this.legs, c = this.cmd, B = BODY, S = STYLE[this.stage]!, h = this.headingNow, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
+    const P = this.plan, L = this.legs, c = this.cmd, B = BODY, S = this.style, h = this.headingNow, fx = Math.sin(h), fz = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
     if (this.mode !== 'up') { const p = this.pelvis(); this.hip = [p[0], p[1], p[2]]; this.hipV = [0, 0, 0]; return; }
     const liftL = L.L.phase === 'lift' || L.L.phase === 'plant' && !P.L.auto, liftR = L.R.phase === 'lift' || L.R.phase === 'plant' && !P.R.auto, one = liftL !== liftR;
     let wl = 0.5, ahead = -0.02;
@@ -410,7 +417,7 @@ export class HeroBody {
   }
   private overheld(): number {
     const l = this.legs.L, r = this.legs.R, one = (l.phase === 'lift') !== (r.phase === 'lift');
-    return one ? clamp((Math.max(l.phase === 'lift' ? l.hold : 0, r.phase === 'lift' ? r.hold : 0) - BODY.overhold) / 0.8, 0, 1) * STYLE[this.stage]!.over : 0;
+    return one ? clamp((Math.max(l.phase === 'lift' ? l.hold : 0, r.phase === 'lift' ? r.hold : 0) - BODY.overhold) / 0.8, 0, 1) * this.style.over : 0;
   }
   /**
    * Leg joints that put the ankle under a foot flat at `at` (ground point below the sole's center), `air` above it,
@@ -445,7 +452,7 @@ export class HeroBody {
   }
   /** Joint targets and the pelvis help. Runs inside the world step, on the state read by update(). */
   private drive(out: any, time: number, states: Float32Array): void {
-    const rig = this.rig, pose = this.pose, B = BODY, c = this.cmd, L = this.legs, P = this.plan, up = this.mode === 'up', S = STYLE[this.stage]!, st = this.st, J = (n: string): number => rig.jointIndex(n);
+    const rig = this.rig, pose = this.pose, B = BODY, c = this.cmd, L = this.legs, P = this.plan, up = this.mode === 'up', S = this.style, st = this.st, J = (n: string): number => rig.jointIndex(n);
     const down = this.mode === 'down', rising = this.mode === 'rising', bracing = down && this.modeT < B.braceTime;
     const tone = c.tone * (bracing ? 0.4 : down ? 0.14 : 1) * (this.shocked ? 2.2 : 1);
     setPoseIdentity(pose);

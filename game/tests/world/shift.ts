@@ -19,7 +19,7 @@ export function* walk(b: Bot, x: number, z: number, near = 0.25, sec = 60): Scri
     const p = b.ctx.hero.pelvis(), dx = x - p[0], dz = z - p[2], d = Math.hypot(dx, dz); if (d < near) break;
     const to: Vec3 = d > 0.6 ? [x, 0.02, z] : [p[0] + (dx / d) * 0.9, 0.02, p[2] + (dz / d) * 0.9]; /* the floor there: a point in the air lands behind him when he walks toward the camera */ look(b, to);
     const hold = Math.min(0.5, 0.22 + d * 0.4), beat = b.ctx.state.stage === 3;
-    if (beat) { for (let i = 0; i < 200; i++) { const s = Math.sin((2 * Math.PI * b.ctx.state.time) / 3.2); if (left ? s > 0.1 : s < -0.1) break; yield; t -= DT; } }
+    if (beat) { for (let i = 0; i < 200; i++) { const s = Math.sin((2 * Math.PI * b.ctx.state.time) / 4.8); if (left ? s > 0.1 : s < -0.1) break; yield; t -= DT; } }
     for (let h = hold; h > 0; h -= DT, t -= DT) { look(b, to); if (left) b.legL = true; else b.legR = true; yield; }
     b.legL = b.legR = false; left = !left;
     for (let i = 0; i < 90; i++, t -= DT) { look(b, to); yield; const l = hero(b).body.legs; if (i > 4 && l.L.phase === 'stand' && l.R.phase === 'stand') break; }
@@ -32,7 +32,7 @@ export function* face(b: Bot, p: Vec3): Script {
   for (let n = 0; n < 10; n++) {
     if (hero(b).fallen) yield* up(b);
     const q = b.ctx.hero.pelvis(), d = Math.atan2(p[0] - q[0], p[2] - q[2]) - b.ctx.hero.heading; if (Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) < 0.3) break;
-    if (b.ctx.state.stage === 3) for (let i = 0; i < 200; i++) { const s = Math.sin((2 * Math.PI * b.ctx.state.time) / 3.2); if (left ? s > 0.1 : s < -0.1) break; yield; }
+    if (b.ctx.state.stage === 3) for (let i = 0; i < 200; i++) { const s = Math.sin((2 * Math.PI * b.ctx.state.time) / 4.8); if (left ? s > 0.1 : s < -0.1) break; yield; }
     for (let h = 0.26; h > 0; h -= DT) { look(b, p); if (left) b.legL = true; else b.legR = true; yield; }
     b.legL = b.legR = false; left = !left; for (let i = 0; i < 45; i++) { look(b, p); yield; }
   }
@@ -98,5 +98,13 @@ export function* shift(b: Bot, proper = false): Script {
   yield* b.until(() => c.switchState('main') === 'tripped', 3);
   yield* drinkTo(b, 'R', 4); yield* pull(b, 'L', 'cover-main', () => has('lever-main'));
   yield* drag(b, 'L', 'lever-main', -0.2, () => c.switchState('main') === 'off'); yield* drag(b, 'L', 'lever-main', 0.2, () => c.switchState('main') === 'on');
-  yield* b.until(() => b.ctx.state.phase !== 'play', 14);
+  // act 5: the light burns, the fuse blows, a spare goes in, Tikhon comes to look
+  const f = w.fuse!, over = () => b.ctx.state.phase !== 'play'; if (b.ctx.hero.held('L')) yield* b.tap('L');
+  yield* b.until(() => f.blown, 25);
+  for (let n = 0; n < 3 && !f.good; n++) { yield* at(b, STAND); yield* take(b, 'L', 'fuse-spare'); yield* at(b, PANEL_AT); yield* carry(b, 'L', 'fuse-holder', () => f.good, 8); }
+  for (let n = 0; n < 4 && !over(); n++) {
+    if (c.switchState('f12') !== 'on') { yield* at(b, PANEL_AT); if (b.ctx.hero.held('L')) yield* b.tap('L'); yield* drag(b, 'L', 'breaker-f12', 0.2, () => c.switchState('f12') === 'on'); }
+    const rung: string[] = [], off = b.ctx.bus.on('prop:use', (e) => { if (e.id.startsWith('bell-')) rung.push(e.id); }); yield* at(b, { x: 2.75, z: -1.6, look: w.interactables.get('bell-f12')!.gripPoint() }); if (b.ctx.hero.held('L')) yield* b.tap('L'); yield* pull(b, 'L', 'bell-f12', () => rung.length > 0 || over()); off(); b.note = 'waiting for Tikhon'; yield* b.wait(0.2);
+    yield* b.until(() => over() || c.switchState('f12') !== 'on', 45);
+  }
 }

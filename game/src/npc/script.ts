@@ -24,6 +24,7 @@ export function* walkTo(w: Town, m: Mind, to: Vec3 | (() => Vec3), near = 0.2, s
 export function* walkBoth(w: Town, a: Mind, b: Mind, near = 0.2, sec = 14): Script {
   let da = false, db = false;
   for (let t = 0; t < sec && !(da && db); t += DT) {
+    if (!a.spot || !b.spot) return false; // one of them was called away
     for (const [m, o] of [[a, b], [b, a]] as const) { if (m === a ? da : db) { m.body.stand(m.body.yaw(o.body.pos)); continue; } const r = w.go(m, m.spot!, near, DT); m.look = o.id; if (r === 'stuck') { if (m.body.far(m.spot!) > 0.6) return false; } if (r !== 'going') { if (m === a) da = true; else db = true; } }
     yield;
   }

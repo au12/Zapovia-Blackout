@@ -8,7 +8,10 @@ import { flat } from './types';
 
 export const OFFICER = { delay: 12, speed: 0.7, reach: 0.95, windup: 1.1, slip: 1.03, pull: 48, rest: 4, notesEvery: 9, notes: 2.4, leaveAt: 48, grace: 2 };
 export class Officer {
-  state: 'away' | 'coming' | 'climb' | 'chase' | 'reach' | 'hold' | 'rest' | 'notes' | 'wait' | 'warn' | 'listen' | 'leave' = 'away'; private heard = -99; private grabs = 0;
+  state: 'away' | 'coming' | 'climb' | 'chase' | 'reach' | 'hold' | 'rest' | 'notes' | 'wait' | 'warn' | 'listen' | 'leave' = 'away'; private heard = -99; private grabs = 0; private steps = 0;
+  /** every step he takes in the grip loosens it: walking on always gets him out in time */
+  stepped(): void { if (this.state === 'hold' && this.t - this.keyT < 0.9) this.steps++; }
+  private keyT = -9;
   t = 0; private walked = 0; private path: Vec3[] | null = null; private pathT = 0; private upFor = 9; private slipT = 0;
   constructor(private readonly w: Town) {}
   reset(): void { this.state = 'away'; this.t = this.walked = this.slipT = 0; this.path = null; this.upFor = 9; this.heard = -99; this.grabs = 0; }
@@ -57,13 +60,14 @@ export class Officer {
       case 'wait': b.stand(b.yaw(p)); b.gesture('write'); this.say('getup', 0.2, 4); if (!hero.fallen && this.upFor > O.grace) this.set('chase'); break;
       case 'reach':
         b.stand(b.yaw(p)); b.gesture('reach'); if (hero.fallen) { this.set('wait'); break; } if (d > O.reach + 0.3) { this.set('chase'); break; }
-        if (this.t > O.windup * (this.grabs ? 1 : 1.45) * (1 + 0.5 * w.director.mercy) && d < O.reach + 0.12) { this.set('hold'); this.grabs++; this.slipT = 0; this.say('hold', 0.8); w.tell('officer', 'hold', 'hero'); c.bus.emit('police', { state: 'holding' }); }
+        if (this.t > O.windup * (this.grabs ? 1 : 1.45) * (1 + 0.5 * w.director.mercy) && d < O.reach + 0.12) { this.set('hold'); this.grabs++; this.steps = 0; this.slipT = 0; this.say('hold', 0.8); w.tell('officer', 'hold', 'hero'); c.bus.emit('police', { state: 'holding' }); }
         break;
       case 'hold': {
+        if (this.t < dt * 1.5) this.keyT = -9; if (c.input.legL || c.input.legR) this.keyT = this.t;
         if (d > 0.86 && this.t < 0.45) b.move(0.4, b.yaw(p)); else b.stand(b.yaw(p)); // he leans in; only walking on gets away
         b.gesture('reach'); { const c0 = hero.chest().pos, q: Vec3 = [c0[0] - Math.sin(b.heading) * 0.19, c0[1], c0[2] - Math.cos(b.heading) * 0.19], h = b.gestures.hold, sx = Math.cos(b.heading) * 0.13, sz = -Math.sin(b.heading) * 0.13; if (d < 1.05) { h.l = [q[0] + sx, q[1] + 0.12, q[2] + sz]; h.r = [q[0] - sx, q[1] + 0.12, q[2] - sz]; } else b.gestures.hold = {}; }
         if (hero.fallen) { this.letGo(false); this.set('wait'); break; } // slid out of his jacket
-        this.slipT = this.t > 0.5 && d > O.slip ? this.slipT + dt : 0; if (this.slipT > 0.1) { this.letGo(true); break; }
+        this.slipT = this.t > 0.5 && d > O.slip ? this.slipT + dt : 0; if (this.slipT > 0.1 || (this.t > 0.8 && this.steps >= (this.grabs > 1 ? 3 : 2))) { this.letGo(true); break; }
         const f = Math.min(O.pull * (this.grabs > 1 ? 1 : 0.4) * Math.min(1, 0.45 + this.t * 0.25), Math.max(0, (d - 0.72) * 260)), k = f / (d || 1); hero.pull([(b.pos[0] - p[0]) * k, 0, (b.pos[2] - p[2]) * k]); break;
       }
       case 'rest': b.stand(b.yaw(p)); b.gesture('hips'); if (this.t > O.rest) this.set('chase'); break;

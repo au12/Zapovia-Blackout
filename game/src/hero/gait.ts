@@ -1,8 +1,8 @@
 /**
  * Turns two leg keys into steps, and mistakes into wobble. Pure, no physics.
- * Up to stage 2 he finishes what the player starts: a tap becomes a whole short step, the next key waits for the foot to land,
- * a leg held too long comes down by itself. Each of those costs a little more wobble per stage. At stage 3 he does exactly
- * what the keys do: hold, let go, let it land, then the other leg, on the beat. At 1 he goes down.
+ * At every stage he finishes what the player starts: a tap becomes a whole short step, the next key waits for the foot to land,
+ * a leg held too long comes down by itself. Each of those costs a little more wobble per stage, and at
+ * stage 3 there is a slow beat to walk on. At full wobble he teeters: standing still saves him, carrying on puts him down.
  */
 import type { Side, Stage } from '../contract';
 import { TUNE } from './tuning';
@@ -18,8 +18,9 @@ export class Gait {
   private last: Side | null = null;
   private want = { L: -1, R: -1 }; private key = { L: false, R: false }; private letUp = { L: false, R: false };
   private stillFor = 0;
+  /** seconds at full wobble */ teeter = 0;
 
-  reset() { this.wobble = 0; this.legL = this.legR = false; this.last = null; this.up = { L: 0, R: 0 }; this.want = { L: -1, R: -1 }; this.key = { L: false, R: false }; this.letUp = { L: false, R: false }; this.fault = ''; this.stillFor = 0; }
+  reset() { this.wobble = 0; this.legL = this.legR = false; this.last = null; this.up = { L: 0, R: 0 }; this.want = { L: -1, R: -1 }; this.key = { L: false, R: false }; this.letUp = { L: false, R: false }; this.fault = ''; this.stillFor = this.teeter = 0; }
   add(w: number, why: string, cap = 1.2) { this.wobble = Math.max(this.wobble, Math.min(cap, this.wobble + w)); this.fault = why; }
   /**
    * `beat` is -1..1: how far he leans to his right right now (0 below stage 3).
@@ -62,8 +63,10 @@ export class Gait {
     }
     if (this.legL && this.legR) oops(G.bothLegs * dt, 'both legs');
     this.stillFor = this.legL || this.legR ? 0 : this.stillFor + dt;
-    const fall = this.wobble >= 1;
-    this.wobble = Math.max(0, this.wobble - (this.stillFor > 0.4 ? G.recoverStill : G.recover[stage]!) * dt);
+    if (this.wobble >= 1) this.teeter = Math.max(this.teeter, 1e-3);
+    if (this.teeter > 0) this.teeter = this.wobble < 0.82 ? 0 : keys.L || keys.R ? this.teeter + dt : this.teeter;
+    const fall = this.teeter > G.teeter, saving = this.teeter > 0 && !keys.L && !keys.R;
+    this.wobble = Math.max(0, this.wobble - (saving ? G.save : this.stillFor > 0.4 ? G.recoverStill : G.recover[stage]!) * dt);
     return fall;
   }
 }

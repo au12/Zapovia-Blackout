@@ -5,7 +5,7 @@ import { ghost } from './ghost';
 const won = async (work: (r: Awaited<ReturnType<typeof ghost>>) => void) => {
   const r = await ghost(); r.flats(); work(r); r.run(1.5);
   expect(r.circuit.switchState('main'), 'first light trips the main').toBe('tripped');
-  r.main(); r.run(11); const p = r.ctx.state.phase, sup = r.circuit.supply('f12'); return { r, p, sup };
+  r.main(); r.run(7); if (r.world.fuse!.blown) { r.bring('R', 'fuse-spare', 'fuse-holder'); r.run(1); } for (const kind of ['thanking', 'thanked']) r.ctx.bus.emit('npc:event', { npc: 'tikhon', kind }); r.run(0.5); const p = r.ctx.state.phase, sup = r.circuit.supply('f12'); return { r, p, sup };
 };
 describe('six ways to light flat 12', () => {
   it('its own stud and tape', async () => { const x = await won((r) => { r.bring('R', 'wire-n12', 'stud-n12'); expect(r.circuit.flatPowered('f12')).toBe(false); expect(r.held('R')).toBeNull(); r.grab('L', 'tape'); r.move('L', [-1, 1.3, -1.5], 3); r.move('L', [-0.14, 1.27, -2.05]); r.run(2); expect(r.had('tape', (e) => e.state === 'done')).toBe(true); }); expect(x.p).toBe('won'); });

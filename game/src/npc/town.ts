@@ -87,6 +87,8 @@ export class Town {
   speech: { who: ActorId; from: number; until: number } = { who: 'hero', from: -9, until: -9 }; voiced = false;
   /** the pointless thing he is playing with */
   toy: { id: string; kind: string; line: string; pos: Vec3; t: number; n: number; at?: Vec3 } | null = null; rings = new Map<FlatId, { n: number; t: number }>();
+  /** the last act: a fuse was offered, Olga heard the hum, Tikhon is admiring his lamp */
+  lent = false; hummed = false; thanking = false;
   constructor(readonly c: Ctx) { this.sim = c.sim as SimX; this.director = new Director(this); }
 
   mind(id: ActorId): Mind | undefined { return this.minds.find((m) => m.id === id); }
@@ -99,7 +101,7 @@ export class Town {
   powered(f: FlatId): boolean { return this.c.circuit.flatPowered(f); }
   neighborOf(f: FlatId): Mind | undefined { return this.minds.find((m) => m.p.flat === f); }
 
-  clearTimers(): void { this.last.clear(); this.rings.clear(); this.toy = null; this.speech = { who: 'hero', from: -9, until: -9 }; this.director.reset(); }
+  clearTimers(): void { this.last.clear(); this.lent = this.hummed = this.thanking = false; this.rings.clear(); this.toy = null; this.speech = { who: 'hero', from: -9, until: -9 }; this.director.reset(); }
   drain(dt: number): void { if (!this.powered('f13')) this.battery = Math.max(0, this.battery - dt); }
   shoveHero(dir: Vec3): void { this.push = { f: [dir[0] * 330, 0, dir[2] * 330], t: 0.2 }; }
   lastHolder(...ids: BodyId[]): ActorId | null { for (const b of ids) { const i = this.c.world.byBody(b), h = i && this.hands.get(i.id); if (h && (h.held || this.t - h.t < 4)) return h.who; } return null; }

@@ -59,5 +59,8 @@ export const PROPS: PropDef[] = [
   { id: 'plate-2', label: 'Plate', shape: { cylinder: [0.012, 0.11] }, pos: [3.24, TOP + 0.04, -1.14], mass: 0.4, color: 0xe6e0d2, owner: 'f12', breaks: 1.1 },
   { id: 'plate-3', label: 'Plate', shape: { cylinder: [0.012, 0.11] }, pos: [3.24, TOP + 0.066, -1.14], mass: 0.4, color: 0xe6e0d2, owner: 'f12', breaks: 1.1 },
   { id: 'cat', label: 'Cat', shape: { box: [0.08, 0.11, 0.17] }, pos: [-2.7, 0.57, 1.8], mass: 1.4, color: 0x8a6a42, tool: true, friction: 1 },
+  // flat 12's fuse: one falls out of the toolbag, one is lent by a neighbor
+  { id: 'fuse-spare', label: 'Spare fuse', shape: { cylinder: [0.03, 0.02] }, pos: [-3.06, TOP + 0.032, -1.42], mass: 0.12, color: 0xe8e2d2, later: true, needed: true, tool: true },
+  { id: 'fuse-lent', label: "Somebody's fuse", shape: { cylinder: [0.03, 0.02] }, pos: [3.26, TOP + 0.032, -0.75], mass: 0.12, color: 0xe8e2d2, later: true, needed: true, tool: true },
   { id: 'letter', label: 'Letter for flat 12', shape: { box: [0.09, 0.004, 0.06] }, pos: [-3.2, 1.0, 1.8], mass: 0.05, color: 0xe9e2cc, later: true, needed: true, tool: true },
 ];

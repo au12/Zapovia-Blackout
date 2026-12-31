@@ -83,7 +83,7 @@ export class Player {
       if (this.h.fallen) { this.up(); continue; }
       const k: Key = left ? 'legL' : 'legR'; if (this.r() >= this.T.slip) left = !left; // now and then the same key twice
       let hold = this.about(this.T.hold, 0.05), gap = this.about(this.T.gap, -0.15);
-      if (this.c.state.stage === 3 && this.beat) { hold = this.about([0.6, this.T.hold[1] / 2], 0.2); gap = this.about([0.95, this.T.gap[1] / 2], 0.3); const s = () => Math.sin((2 * Math.PI * this.c.state.time) / 3.2); this.step(180, () => (k === 'legL' ? s() > 0.15 : s() < -0.15)); } // he has learned the beat
+      if (this.c.state.stage === 3 && this.beat) { hold = this.about([0.6, this.T.hold[1] / 2], 0.2); gap = this.about([0.95, this.T.gap[1] / 2], 0.3); const s = () => Math.sin((2 * Math.PI * this.c.state.time) / 4.8); this.step(260, () => (k === 'legL' ? s() > 0.15 : s() < -0.15)); } // he has learned the beat
       else if (this.c.state.stage === 2) gap = Math.max(0.12, gap + 0.12);
       this.press(k, true); const over = gap < 0 ? -gap : 0;
       if (this.step(Math.round((hold - over) * 60), there)) { this.press(k, false); break; }

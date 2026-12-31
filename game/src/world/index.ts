@@ -9,9 +9,12 @@ import { Panel } from './panel';
 import { PROPS, type PropDef } from './props';
 import { buildRoom } from './room';
 import { Toys } from './toys';
+import { Fuse } from './fuse';
 
 export interface WorldX extends WorldApi {
   readonly panel: Panel;
+  /** flat 12's plug fuse */
+  readonly fuse?: Fuse;
   /** 0 dark .. 1 mains .. 3 two phases */
   readonly testLamp: number;
   /** water on the floor, or null */
@@ -39,7 +42,7 @@ export const TOY: Record<string, string> = { ball: 'ball', accordion: 'music', r
 const LOST = 9, BACK = 6, PUDDLE = 45, WET = 800, DRY = 20000, SHOCK = 0.03;
 
 export function createWorld(): Module & WorldX {
-  let c: Ctx, k: Kit, doors: Doors, panel: Panel, toys: Toys;
+  let c: Ctx, k: Kit, doors: Doors, panel: Panel, toys: Toys, fuse: Fuse;
   const props = new Map<string, Prop>(), gone = new Map<string, number>(), off: (() => void)[] = [];
   let full = true, tea = true, teaT = 0, pour = 0, puddle: Vec3 | null = null, puddleT = 0, spilled = false, bite = 0, calm = 0;
 
@@ -49,11 +52,12 @@ export function createWorld(): Module & WorldX {
     const it: HeroItem = {
       id: def.id, label: def.label, body, owner: def.owner, verbs: ['grab', 'throw'], conducts: !!def.ohms, catchRadius: 0.13, tool: def.tool,
       gripPoint: () => k.at(body, def.grip ?? [0, 0, 0]),
-      onGrab: (by) => { panel.unwedge(def.id); toys.grabbed(def.id, by); },
+      onGrab: (by, s) => { panel.unwedge(def.id); if (by === 'hero') fuse.grabbed(def.id, s); toys.grabbed(def.id, by); },
     };
     const kind = TOY[def.id]; if (kind) Object.assign(it, { toy: kind });
     if (def.hat) Object.assign(it, { wear: true });
     if (def.id === 'sign') Object.defineProperty(it, 'verbs', { get: () => (toys.signBusy ? ['use'] : ['grab', 'throw']) });
+    if (def.id.startsWith('fuse') || def.id === 'fork' || def.id === 'sausage') Object.defineProperty(it, 'verbs', { get: () => (fuse.loose(def.id) ? ['grab', 'throw'] : ['use']) }); // a fuse in its holder stays there
     if (def.id === 'test-lamp') it.tip = () => k.at(body, [0, 0.11, 0]);
     if (def.id === 'bottle') Object.assign(it, { drink: 'vodka' });
     if (['bottle', 'glass', 'tea'].includes(def.id)) it.tool = true; // held firmly: it does not dangle
@@ -64,7 +68,7 @@ export function createWorld(): Module & WorldX {
   }
   function remove(id: string, backIn: number): void {
     const p = props.get(id); if (!p) return;
-    panel.unwedge(id); k.letGo(id); k.drop(id); k.unbind(p.body); k.sim.remove(p.body); props.delete(id); gone.set(id, backIn); toys.dropped(id);
+    panel.unwedge(id); fuse.dropped(id); k.letGo(id); k.drop(id); k.unbind(p.body); k.sim.remove(p.body); props.delete(id); gone.set(id, backIn); toys.dropped(id);
   }
   function home(p: Prop, near = false): void { const at = near ? toys.slot(p.def.id, panel.covers.some((x) => x.open)) : null, h = 'cylinder' in p.def.shape ? p.def.shape.cylinder[0] : 'capsule' in p.def.shape ? p.def.shape.capsule[1] : 0.01; k.sim.setPose(p.body, at ? [at[0], at[1] + h + 0.002, at[2]] : p.def.pos, p.def.rot ?? [0, 0, 0, 1]); k.sim.setVel(p.body, [0, 0, 0], [0, 0, 0]); p.lost = 0; p.rest = k.sim.pos(p.body); }
   function onContact(e: { a: BodyId; b: BodyId; tagA: string; tagB: string; point: Vec3; impulse: number }): void {
@@ -97,7 +101,7 @@ export function createWorld(): Module & WorldX {
   function lost(dt: number): void {
     for (const [id, t] of gone) if (t - dt <= 0) spawn(PROPS.find((p) => p.id === id)!); else gone.set(id, t - dt);
     for (const p of props.values()) {
-      if (!p.def.needed || (p.def.id === 'sign' && toys.signUp) || k.held.has(p.def.id) || panel.wedges.has(p.def.id)) { p.lost = 0; continue; }
+      if (!p.def.needed || (p.def.id === 'sign' && toys.signUp) || k.held.has(p.def.id) || panel.wedges.has(p.def.id) || fuse.inside === p.def.id) { p.lost = 0; continue; }
       const q = k.sim.pos(p.body), out = q[2] > ROOM.maxZ || q[2] < ROOM.minZ - 0.1 || q[0] < ROOM.minX - 0.1, moved = dist(q, p.rest), askew = moved > 0.07 && moved < 0.45;
       if (q[1] > 0.6 && !out && moved >= 0.45 && Math.hypot(...k.sim.vel(p.body)) < 0.05) { p.rest = q; p.lost = 0; continue; } // put down somewhere on purpose
       p.lost = q[1] < 0.6 || out ? p.lost + dt : askew ? p.lost + dt * 2 : 0; if (p.lost > LOST) home(p, true); // knocked over on its own table: stood up again sooner
@@ -114,23 +118,25 @@ export function createWorld(): Module & WorldX {
     init(ctx) {
       c = ctx; k = new Kit(c); buildRoom(c.sim); doors = new Doors(k); panel = new Panel(k, (id) => props.get(id));
       toys = new Toys(k, { get: (id) => props.get(id), all: () => props.values(), remove, spawn: (id) => { gone.delete(id); if (!props.has(id)) spawn(PROPS.find((p) => p.id === id)!); } });
+      fuse = new Fuse(k, { body: (id) => props.get(id)?.body ?? null, remove, flatsOpen: () => !!panel.covers[1]?.open, spawn: (id, at) => { gone.delete(id); if (!props.has(id)) spawn(PROPS.find((p) => p.id === id)!); const p = props.get(id); if (p && at) k.sim.setPose(p.body, at); } });
       doors.untape = (f) => toys.untape(f);
       for (const d of PROPS) if (!d.later) spawn(d);
       off.push(k.sim.onContact(onContact), c.bus.on('npc:event', (e) => {
-        if (e.npc !== 'tikhon' || e.kind !== 'sabotage' || toys.letterGiven) return;
+        if (e.kind === 'lendfuse') { const who = e.npc; k.next(() => fuse.lend(who)); return; }
+        if (e.kind !== 'sabotage' || (e.npc === 'tikhon' && toys.letterGiven)) return;
         const lead = panel.plugIn('socket-f12'); if (k.circuit.switchState('f12') === 'on') k.circuit.setSwitch('f12', false); else if (lead) panel.pullOut(lead);
       }), c.bus.on('breaker', (e) => { if (e.tripped) c.bus.emit('spark', { pos: e.id === 'main' ? [0.4, 1.42, -2.1] : [-0.16, 1.6, -2.1], power: 0.8 }); }));
       world.reset!(); // the title screen shows it as it will be
     },
     reset() {
-      k.clear(); toys.reset(); for (const d of PROPS) if (d.later) remove(d.id, Infinity);
+      k.clear(); fuse.reset(); toys.reset(); for (const d of PROPS) if (d.later) remove(d.id, Infinity);
       for (const id of [...gone.keys()]) { const d = PROPS.find((p) => p.id === id)!; if (!d.later) spawn(d); } gone.clear(); stray.clear();
       full = tea = true; teaT = pour = puddleT = bite = calm = 0; spilled = false; puddle = null;
       for (const p of props.values()) home(p);
       doors.reset(); panel.reset(); panel.tieLamp();
     },
     fixed(dt) {
-      k.flush(); doors.step(dt); panel.step(dt); const on = panel.stepProps(props.values(), dt); body(on, dt); little(dt); toys.step(dt); if (c.state.phase === 'play') lost(dt);
+      k.flush(); doors.step(dt); panel.step(dt); fuse.step(dt); const on = panel.stepProps(props.values(), dt); body(on, dt); little(dt); toys.step(dt); if (c.state.phase === 'play') lost(dt);
     },
     frame() { panel.frame(); },
     dispose() { off.splice(0).forEach((f) => f()); },
@@ -146,7 +152,7 @@ export function createWorld(): Module & WorldX {
     setDoor(f, o) { const l = doors.leaves.get(f); if (l) l.want = Math.max(0, Math.min(1, o)); },
     spawnPoints: { officer: [STAIRS.x, -STEPS.count * STEPS.rise, STEPS.footZ - 0.5], ...Object.fromEntries((Object.keys(DOORS) as FlatId[]).map((f) => [f, DOORS[f].pos])) },
     waypoints: [],
-    get panel() { return panel; }, get testLamp() { return panel?.glow ?? 0; }, get puddle() { return puddle; }, get glassFull() { return full; }, get teaFull() { return tea; }, get radioOn() { return toys?.station > 0; }, get worn() { return !!toys?.hats.includes('colander'); },
+    get panel() { return panel; }, get fuse() { return fuse; }, get testLamp() { return panel?.glow ?? 0; }, get puddle() { return puddle; }, get glassFull() { return full; }, get teaFull() { return tea; }, get radioOn() { return toys?.station > 0; }, get worn() { return !!toys?.hats.includes('colander'); },
     get station() { return toys?.station ?? 0; }, get landingLamp() { return toys?.landingLamp ?? true; }, get stairLight() { return toys?.stairLight ?? 0; }, get letterGiven() { return !!toys?.letterGiven; }, get tapedBell() { return toys?.tapedBell ?? null; }, get hats() { return toys?.hats ?? []; }, get signUp() { return !!toys?.signUp; },
     body: (id) => props.get(id)?.body ?? panel.ends.get(id)?.body ?? null,
   };

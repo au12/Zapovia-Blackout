@@ -79,6 +79,8 @@ export class Band {
   }
 }
 export const TITLE = title;
+/** seconds of the loops in public/audio */
+export const LENGTH = { waltz: waltz.len * waltz.step, march: march.len * 2 * march.step };
 /** length of the loop inside public/audio/title.mp3, which has a quarter second of itself at both ends for a seamless join */
 export const CUE = title.len * title.step;
 /** How title.mp3 was made. The game plays the file, so the cue cannot stutter while shaders compile. */
