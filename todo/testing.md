@@ -9,3 +9,4 @@ Everything so far was checked with bots, tests and still pictures from a compute
 - [ ] Ten minutes of continuous play, and several restarts, watching memory
 - [ ] Sound by ear, on speakers and headphones
 - [ ] Game step time: 8.9 ms in the middle, 36 ms at worst 1% on a busy two-core machine
+- [ ] Two known test failures: Olga doesn't get to blaming Tikhon after the kettle (`situations` 1), and the old gray-room walking bot doesn't finish in 60 s (`core`)
