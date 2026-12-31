@@ -116,6 +116,8 @@ export function dress(id: ActorId, skin: RagdomSkin, body: THREE.SkinnedMesh): K
   const front = (m: THREE.Mesh, x: number, y: number, rad = 0.03) => { const p = m.geometry.attributes.position!; let z = -1; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - x, p.getY(i) - y) < rad) z = Math.max(z, p.getZ(i)); return v3(x, y, z); };
   const chest = rest('spine_03'), neck = rest('neck_01'), hip = rest('pelvis');
 
+  const cuffY = rest('hand_l').y + 0.012, sleeve = (p: THREE.Vector3, w: (...b: string[]) => number) => p.y > cuffY && w('upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r') > 0.4, cuff = (p: THREE.Vector3) => { p.y = Math.max(p.y, cuffY); };
+
   if (id === 'hero') {
     const hair = std(0x9b968c, 0.95), lip = nose.y - 0.018;
     const z0 = front(body, 0, lip - 0.004, 0.012).z, z1 = front(body, 0.035, lip - 0.012, 0.012).z;
@@ -130,7 +132,7 @@ export function dress(id: ActorId, skin: RagdomSkin, body: THREE.SkinnedMesh): K
     const suit = named(/worksuit/)!, cloth = std(0x5b3d28, 0.92, { side: THREE.DoubleSide }), hem = hip.y - 0.06;
     const gap = (p: THREE.Vector3) => 0.07 + Math.max(0, chest.y + 0.05 - p.y) * 0.09;
     const coat = shell(suit, (w) => 0.022 - 0.009 * Math.max(0, w('upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r') - 0.5) * 2, cloth, (p, w) => p.y > hem && w('head', 'neck_01') < 0.5 && !(p.z > chest.z && Math.abs(p.x) < gap(p)), (p) => { if (p.y < hem) p.y = hem; if (p.z > chest.z && Math.abs(p.x) < gap(p)) p.x = (p.x < 0 ? -1 : 1) * gap(p); });
-    shell(body, 0.024, cloth, (_p, w) => w('upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r') > 0.55);
+    shell(body, 0.024, cloth, sleeve, cuff);
     bare((w) => w('upperarm_l', 'upperarm_r') > 0.5 || w('lowerarm_l', 'lowerarm_r') > 0.95);
     bare((w) => w('upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r') > 0.35, suit);
     // the bodycam sits at his collar: what would fill the lens is left out there
@@ -140,8 +142,8 @@ export function dress(id: ActorId, skin: RagdomSkin, body: THREE.SkinnedMesh): K
     headgear.push(on('spine_03', mesh(taper(pts, [0.013, 0.02, 0.028, 0.03], 0.22, 0, 14), red), mesh(new THREE.SphereGeometry(0.015, 12, 10).scale(1.15, 1, 0.8), red, 0, ty + 0.006, pts[0]!.z + 0.004))); // left out of the bodycam: the knot sits in its lens
     // medal, on his left
     const at = front(suit, 0.115, chest.y + 0.03, 0.03), mz = at.z + 0.03;
-    on('spine_03', mesh(new THREE.BoxGeometry(0.03, 0.034, 0.004), std(0x9c2a2a, 0.7), 0.115, at.y, mz), mesh(new THREE.BoxGeometry(0.008, 0.035, 0.005), std(0xd8c05a, 0.6), 0.115, at.y, mz),
-      mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.005, 10).rotateX(Math.PI / 2), std(0xd9a531, 0.3, { metalness: 0.85 }), 0.115, at.y - 0.036, mz + 0.001));
+    headgear.push(on('spine_03', mesh(new THREE.BoxGeometry(0.03, 0.034, 0.004), std(0x9c2a2a, 0.7), 0.115, at.y, mz), mesh(new THREE.BoxGeometry(0.008, 0.035, 0.005), std(0xd8c05a, 0.6), 0.115, at.y, mz),
+      mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.005, 10).rotateX(Math.PI / 2), std(0xd9a531, 0.3, { metalness: 0.85 }), 0.115, at.y - 0.036, mz + 0.001)));
   }
   if (id === 'valya') {
     const cloth = std(0xffffff, 0.9, { side: THREE.DoubleSide, map: floral('#9c2430') }), R = v3(box.max.x, r.y + 0.014, r.z + 0.018);
@@ -179,7 +181,7 @@ export function dress(id: ActorId, skin: RagdomSkin, body: THREE.SkinnedMesh): K
   if (id === 'officer') {
     const navy = std(0x2b3448, 0.85, { side: THREE.DoubleSide }), shirt = named(/shirt/)!, gold = std(0xc9a23c, 0.35, { metalness: 0.8 }), black = std(0x141416, 0.35);
     shell(shirt, 0.02, navy, (_p, w) => w('head', 'neck_01') < 0.7);
-    shell(body, 0.012, navy, (_p, w) => w('upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r') > 0.55).castShadow = false;
+    shell(body, 0.012, navy, sleeve, cuff).castShadow = false;
     bare((w) => w('upperarm_l', 'upperarm_r', 'clavicle_l', 'clavicle_r', 'spine_03', 'spine_02', 'spine_01') > 0.6 || w('lowerarm_l', 'lowerarm_r') > 0.93); shirt.visible = false;
     const y = c.y + r.y * 0.5, crown = new THREE.CylinderGeometry(1.32, 1, 0.055, 40).scale(r.x + 0.008, 1, r.z + 0.008), lid = new THREE.SphereGeometry(1.32, 40, 8, 0, 6.3, 0, Math.PI / 2).scale(r.x + 0.008, 0.02, r.z + 0.008);
     const hatBand = new THREE.CylinderGeometry(1, 1, 0.04, 40, 1, true).scale(r.x + 0.01, 1, r.z + 0.01), visor = new THREE.CylinderGeometry(1, 1.0, 0.006, 32, 1, false, -1.15, 2.3).scale(r.x + 0.006, 1, r.z + 0.055);

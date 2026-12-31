@@ -46,7 +46,8 @@ function* at(b: Bot, p: typeof PANEL_AT): Script { post = p; yield* backTo(b); }
 const btn = (b: Bot, s: Side, v: boolean) => { if (s === 'L') b.handL = v; else b.handR = v; };
 export function* take(b: Bot, s: Side, id: string, tries = 6): Script {
   for (let n = 0; n < tries && b.ctx.hero.held(s) !== id; n++) {
-    yield* backTo(b); if (b.ctx.hero.held(s)) yield* b.tap(s); b.note = `take ${id} with ${s}, try ${n + 1}`;
+    yield* backTo(b); if (n > 1 && post) { b.letGo(); yield* walk(b, post.x, post.z, 0.12, 12); yield* face(b, post.look); } // out of reach: step closer, as anyone would
+    if (b.ctx.hero.held(s)) yield* b.tap(s); b.note = `take ${id} with ${s}, try ${n + 1}`;
     btn(b, s, true); let ok = 0;
     for (let t = 0; t < 3.5 && ok < 0.12; t += DT) { const it = b.ctx.world.interactables.get(id); if (!it) throw new Error(`no "${id}"`); look(b, it.gripPoint()); yield; ok = hero(b).target(s)?.ready && hero(b).target(s)?.id === id ? ok + DT : 0; }
     btn(b, s, false); for (let i = 0; i < 40; i++) yield;
