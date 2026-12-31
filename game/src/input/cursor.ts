@@ -17,7 +17,7 @@ export const CURSOR = {
 /** Things close together share the pointer: what the job needs wins, toys and other people's things give way. */
 export const weight = (c: Ctx, i: Interactable): number => (job(c).target === i.id ? 0.65 : i.owner || (i as { toy?: unknown }).toy ? 1.5 : 1);
 /** Is a drink what the job asks for? Then his face is easy to hit; otherwise the pointer must mean it. */
-export const thirsty = (c: Ctx): boolean => job(c).id.startsWith('measure');
+export const thirsty = (c: Ctx): boolean => c.state.measures === 0 || job(c).id.startsWith('measure');
 const clamp = (v: number, m = 0.97) => Math.max(-m, Math.min(m, v));
 const len = (v: number[]) => Math.hypot(...v);
 
@@ -85,7 +85,7 @@ export class Cursor {
       if (along < 0.03 || side > along * 1.3) return;
       const s = (along + side * 1.8) * w; if (s < bs) { bs = s; best = a; }
     };
-    for (const i of this.things()) if (!this.holds(i.id) && i.id !== this.on) offer({ id: i.id }, i.gripPoint(), weight(c, i));
+    for (const i of this.things()) if (!this.holds(i.id) && i.id !== this.on) offer({ id: i.id }, i.gripPoint(), (i as { drink?: unknown }).drink ? 0.45 : weight(c, i) > 1 ? 2.6 : weight(c, i)); // plates and toys only when nothing useful lies that way
     if (this.drinks()) offer({ face: true }, c.hero.head());
     if (best) { this.anchor = best; this.bare = false; }
     else { this.anchor = null; this.bare = false; this.idle = 0; this.at[0] = clamp(this.at[0] + ux * CURSOR.hop); this.at[1] = clamp(this.at[1] + uy * CURSOR.hop * asp); }

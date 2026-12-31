@@ -158,7 +158,7 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
       paint();
     },
     reset() {
-      sayT = refuseT = lit = goalT = heat = 0; holdT = -1; goalId = ''; result = null; saved = ''; sayUp = false; age.L = age.R = 99; coach.reset(!!best?.tries);
+      sayT = refuseT = lit = goalT = 0; heat = -1; /* paint the meter again */ holdT = -1; goalId = ''; result = null; saved = ''; sayUp = false; age.L = age.R = 99; coach.reset(!!best?.tries);
       for (const n of ['say', 'refuse', 'alert', 'up', 'markL', 'markR', 'hover', 'arrow', 'coach']) show(E[n]!, false);
     },
     fixed(dt) {
@@ -172,9 +172,9 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
       if (j.id !== goalId) { if (goalId) again(E.job!, 'new'); goalId = j.id; goalT = 0; }
       html(E.act!, ['', 'Work order 12', 'Regulation 40', 'The repair', 'Everyone is up', 'Last minutes'][j.act] ?? 'Work order 12'); html(E.goal!, esc(j.title));
       const tip = j.plain ?? j.tip; html(E.tip!, esc(tip)); cls(E.job!, 'shut', !tip || (goalT > 14 && j.stall < 25 && !j.plain));
-      show(E.passbar!, lit > 0); if (lit > 0) E.pass!.style.width = `${Math.min(100, lit * 10).toFixed(1)}%`;
+      show(E.passbar!, lit > 0 && j.id === 'lit'); if (lit > 0) E.pass!.style.width = `${Math.min(100, lit * 20).toFixed(1)}%`;
       if (html(E.v!, `${m * 100} V`)) E.volts!.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', m > i));
-      const now = Math.max(0, Math.min(5, Math.round(c.npc.heat()))); if (now !== heat || !cache.has(E.mood!)) { if (now > heat) again(E.anger!, 'bump'); heat = now; html(E.mood!, ANGER[heat]!); E.anger!.dataset.n = String(heat); E.anger!.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', i < heat)); }
+      const now = Math.max(0, Math.min(5, Math.round(c.npc.heat()))); if (now !== heat || !cache.has(E.mood!)) { if (heat >= 0 && now > heat) again(E.anger!, 'bump'); heat = now; html(E.mood!, ANGER[heat]!); E.anger!.dataset.n = String(heat); E.anger!.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', i < heat)); }
       show(E.dot!, playing); E.dot!.style.transform = `translate(${(((c.input.aim[0] + 1) / 2) * w).toFixed(1)}px,${(((1 - c.input.aim[1]) / 2) * h).toFixed(1)}px)`;
       hands(w, h, playing);
       const goal = playing && j.highlight ? c.world.interactables.get(j.highlight) : null; if (goal) place(E.arrow!, goal.gripPoint(), w, h); else show(E.arrow!, false);
