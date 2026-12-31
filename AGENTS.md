@@ -25,3 +25,6 @@ One goal: a browser game that is difficult, learnable and funny because he is so
 3. Commit the source and `docs/play` together and push to `main`. Check the live `play/version.json` (or `docs/play/version.json`).
 
 Never put GPL code, non-commercial assets or Mixamo files here. Record each asset in `game/public/CREDITS.md`.
+
+## What comes next
+The unfinished scope is in `todo/README.md`, in order. Tick items off there and add new ones to the matching list.
