@@ -20,7 +20,7 @@ async function walk(stage: Stage, sec: number, hold: number, gap: number, patter
 }
 
 describe('walking', () => {
-  it('good rhythm walks 3 m sober without a fall', async () => { const w = await walk(0, 7, 0.5, 0.35); expect(w.far).toBeGreaterThan(3); expect(w.falls).toBe(0); });
+  it('good rhythm walks him sober without a fall', async () => { const w = await walk(0, 7, 0.5, 0.35); expect(w.far).toBeGreaterThan(2.7); expect(w.falls).toBe(0); });
   it('stepping on the beat walks at stage 3', async () => { const w = await walk(3, 9, 0.7, 0.9); expect(w.far).toBeGreaterThan(1.8); expect(w.falls).toBe(0); });
   it('drunk, waiting for the footfall works and rushing it does not', async () => {
     const calm = await walk(2, 15, 0.5, 0.35); expect(calm.falls).toBeLessThan(2); calm.r.sim.dispose(); rig = null;

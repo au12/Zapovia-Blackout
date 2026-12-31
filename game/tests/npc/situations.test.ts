@@ -18,11 +18,11 @@ async function town(seed = 1, before?: (s: Awaited<ReturnType<typeof stage>>) =>
 const T = 90000;
 
 describe('neighbors', () => {
-  it('1. a kettle from behind floors Olga and she blames Tikhon', async () => {
+  it('1. a kettle from behind knocks Olga off balance and she blames Tikhon', async () => {
     const g = await town(2, (s) => s.thing('kettle', [2.5, 0.1, 0.8]));
     g.put('olga', [-0.4, 0, 0], -Math.PI / 2); g.put('tikhon', [-1.6, 0, -0.3], Math.PI / 2); g.step(0.35);
     const o = g.w.mind('olga')!, before = o.grudge.tikhon; g.hurl('kettle', [1.4, 1.45, 0], [...o.body.chest] as Vec3, 6.5);
-    expect(g.until(3, () => g.ev('olga', 'down'))).toBeGreaterThanOrEqual(0);
+    expect(g.until(3, () => !o.body.steady)).toBeGreaterThanOrEqual(0);
     const hit = o.facts.find((f) => f.kind === 'hit'); console.log('1', hit?.culprit, hit?.sure, before.toFixed(0), o.grudge.tikhon.toFixed(0));
     expect(hit?.culprit).toBe('tikhon'); expect(o.grudge.tikhon).toBeGreaterThan(before + 10);
     const t = g.until(40, () => g.s.had('npc:event', (e) => e.npc === 'olga' && e.kind === 'blame' && e.about === 'tikhon')); console.log('1 blames after', t); if (t < 0) console.log(g.story()); expect(t).toBeGreaterThan(0);

@@ -36,10 +36,10 @@ export class Batch {
 varying vec2 vRm; varying vec3 vOwn, vOwnN; uniform sampler2D tNoise; vec4 zW;
 vec2 zTex(vec2 a, vec2 b, vec2 c){ return texture2D(tNoise, a).rg*zW.x+texture2D(tNoise, b).rg*zW.y+texture2D(tNoise, c).rg*zW.z; }`)
         .replace('#include <roughnessmap_fragment>', `vec3 zw = pow(abs(vOwnN), vec3(4.)); zW = vec4(zw/max(zw.x+zw.y+zw.z, 1e-4), 0.); vec2 zf = zTex(vOwn.zy*2.3, vOwn.xz*2.3, vOwn.xy*2.3), zg = zTex(vOwn.zy*9.+.3, vOwn.xz*9.+.3, vOwn.xy*9.+.3);
-float zd = smoothstep(.46, .78, zf.x*.65+zg.x*.35); diffuseColor.rgb *= mix(vec3(1.), vec3(.50,.44,.36), zd*${bucket === 'glass' ? '.15' : '.62'})*(.93+.14*zg.x); float roughnessFactor = clamp(vRm.x + zd*.26 + (zg.x-.5)*.18, .05, 1.);`)
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRm.y*(1.-zd*.45);')
+float zd = smoothstep(.46, .78, zf.x*.65+zg.x*.35); diffuseColor.rgb *= mix(vec3(1.), vec3(.50,.44,.36), zd*${bucket === 'glass' ? '.15' : '.62'})*(.93+.14*zg.x); float roughnessFactor = clamp(vRm.x + zd*.22 + (zg.x-.5)*.10, .05, 1.);`)
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRm.y*(1.-zd*.25);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ float near = smoothstep(2.2, .6, length(vViewPosition)); if (near > 0.) { vec2 h = zg*near; vec3 dx = dFdx(vViewPosition), dy = dFdy(vViewPosition), r1 = cross(dy, normal), r2 = cross(normal, dx); float k = dot(dx, r1); vec3 g = sign(k)*(dFdx(h.x)*r1+dFdy(h.x)*r2)*.0011; normal = normalize(abs(k)*normal + g); } }`);
+{ float near = smoothstep(2.2, .6, length(vViewPosition)); if (near > 0.) { vec2 h = zg*near; vec3 dx = dFdx(vViewPosition), dy = dFdy(vViewPosition), r1 = cross(dy, normal), r2 = cross(normal, dx); float k = dot(dx, r1); vec3 g = sign(k)*(dFdx(h.x)*r1+dFdy(h.x)*r2)*.00035; normal = normalize(abs(k)*normal + g); } }`);
     };
     m.customProgramCacheKey = () => `batch${+(bucket === 'glass')}`; return m;
   }

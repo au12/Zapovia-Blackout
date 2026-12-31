@@ -24,7 +24,7 @@ export class Cursor {
   /** steered with the arrow keys last */
   byKeys = false;
   private raw: [number, number] = [0, 0]; private rest: [number, number] = [0, 0]; private seen = false; private idle = 0; private anchor: Anchor | null = null; private bare = false; private held = 0;
-  constructor(private readonly c: Ctx) {}
+  constructor(readonly c: Ctx) {}
   reset() { this.anchor = null; this.idle = 0; this.held = 0; this.bare = false; this.byKeys = false; this.at[0] = this.raw[0]; this.at[1] = this.raw[1]; }
   /** the thing it sticks to */
   get on(): string | null { return this.anchor && 'id' in this.anchor ? this.anchor.id : null; }

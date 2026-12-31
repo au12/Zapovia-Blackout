@@ -79,3 +79,11 @@ export class Band {
   }
 }
 export const TITLE = title;
+/** length of the loop inside public/audio/title.mp3, which has a quarter second of itself at both ends for a seamless join */
+export const CUE = title.len * title.step;
+/** How title.mp3 was made. The game plays the file, so the cue cannot stutter while shaders compile. */
+export async function renderTitle(make: (ac: BaseAudioContext) => Synth): Promise<AudioBuffer> {
+  const R = 44100, n = Math.round(title.len * title.step * R), tail = R, ac = new OfflineAudioContext(1, n + tail, R), s = make(ac);
+  for (let i = 0; i < title.len; i++) title.play(s, ac.destination, i * title.step, i, 1);
+  const x = (await ac.startRendering()).getChannelData(0), b = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: R }), y = b.getChannelData(0); y.set(x.subarray(0, n)); for (let i = 0; i < tail; i++) y[i]! += x[n + i]!; return b;
+}

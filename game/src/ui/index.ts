@@ -51,7 +51,7 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
   const again = (e: HTMLElement, n: string) => { e.classList.remove(n); void e.offsetWidth; e.classList.add(n); };
 
   let view: 'title' | 'brief' | 'how' | 'settings' | 'credits' = 'title', saved = '', forced: Scheme['pointer'] | null = null, tune: Tune | null = null, touched = false;
-  let sayT = 0, refuseT = 0, lit = 0, holdT = -1, goalT = 0, goalId = '', heat = 0, sayUp = false, result: ResultX | null = null, best: Best | null = null, before: Best | null = null;
+  let sayT = 0, refuseT = 0, lit = 0, holdT = -1, goalT = 0, goalId = '', heat = 0, sayUp = false, room = 0, roomUp = 0, result: ResultX | null = null, best: Best | null = null, before: Best | null = null;
   const age: Record<Side, number> = { L: 99, R: 99 }, down = new Set<string>();
   const coach = createCoach(() => c);
   const dev = (): Scheme => ({ ...scheme(), ...(forced ? { pointer: forced } : {}) });
@@ -185,8 +185,11 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
       show(E.refuse!, playing && refuseT > 0);
       const talk = sayT > 0 && (playing || c.state.phase === 'won' || c.state.phase === 'lost'); show(E.say!, talk);
       if (talk) { // words move to the top while his hands are down where they would stand
-        const low = SIDES.some((s) => { const p = project(c, hero.hand(s)); return !!p && p[1] < (sayUp ? -0.3 : -0.42) && Math.abs(p[0]) < 0.55 && p[1] > -1.05 && (!!hero.held(s) || !!hero.target?.(s)); });
+        const low = c.state.camera === 'bodycam' && c.state.cut !== 'phone' || SIDES.some((s) => { const p = project(c, hero.hand(s)); return !!p && p[1] < (sayUp ? -0.3 : -0.42) && Math.abs(p[0]) < 0.55 && p[1] > -1.05 && (!!hero.held(s) || !!hero.target?.(s)); });
         if (low !== sayUp) { sayUp = low; cls(E.say!, 'high', low); }
+        // long lines wrap: whatever shares their edge makes room for the real height
+        const up = playing && refuseT > 0 ? E.refuse!.offsetTop + E.refuse!.offsetHeight + 26 : 0, tall = low ? 0 : E.say!.offsetHeight;
+        if (up !== roomUp) { roomUp = up; E.say!.style.setProperty('--under', `${up}px`); } if (tall !== room) { room = tall; E.coach!.style.setProperty('--over', `${tall}px`); }
       }
       const end = c.state.phase === 'won' ? '<b>Light!</b><small>The committee is on its way.</small>' : c.state.phase === 'lost' ? '<b>Detained</b><small>He is still explaining.</small>' : '';
       show(E.alert!, !!end || (playing && holdT >= 0)); cls(E.alert!, 'good', c.state.phase === 'won'); if (end) html(E.alert!, end); else if (holdT >= 0) html(E.alert!, `<b>He has you!</b><small>Walk. Any direction.</small><div class="zb-bar"><span style="width:${Math.min(100, Math.round(holdT * 20) / 0.6)}%"></span></div>`);

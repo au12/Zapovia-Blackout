@@ -57,6 +57,6 @@ export const TUNE = {
   },
   mouth: { catch: 0.3, dwell: 0.5 /* the pointer rests on his face this long before the hand goes up */, near: 0.3, sip: 0.4, forward: 0.13, down: 0.05, view: 0.8 /* aim.y in bodycam that means "my face" */ },
   bow: { after: 0.35, sec: 0.9, every: 4 },
-  rise: { presses: [2, 2, 2, 2], time: 1.25, bothHeld: 0.3, tries: 3, giveUp: 14, rescueLift: 260 },
+  rise: { presses: [2, 2, 2, 2], time: 1.08, bothHeld: 0.3, tries: 3, giveUp: 14, rescueLift: 260 },
 };
 export type Tuning = typeof TUNE;

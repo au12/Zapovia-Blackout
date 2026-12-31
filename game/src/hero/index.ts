@@ -4,6 +4,7 @@ import { HERO_START, ROOM } from '../layout';
 import type { SimX } from '../sim';
 import { activeMode, aimPoint, aimRay, lookYaw } from '../camera';
 import { BODY, createHeroBody, type HeroBody } from './body';
+import { bored } from '../comedy/bored';
 import { weight } from '../input/cursor';
 import { Gait } from './gait';
 import { HandSpring, Still } from './hands';
@@ -424,8 +425,9 @@ export function createHero(): Module & HeroX {
         const goal = armedFor(), g = goal?.gripPoint(), p = body.pelvis();
         m.heading = g && dist([g[0], 0, g[2]], [p[0], 0, p[2]]) < T.hand.shuffle ? Math.atan2(g[0] - p[0], g[2] - p[2]) : lookYaw(c); // the feet turn while one is in the air
         const mv = moving(); if (mv) m.heading = mv.heading;
+        else if ((i.legL || i.legR || gait.legL || gait.legR) && p[2] < T.gait.wall + 0.15 && Math.cos(m.heading) < 0 && Math.abs(Math.sin(m.heading)) > 0.42) m.heading = Math.sign(Math.sin(m.heading)) * (1.5 - Math.max(0, Math.min(0.8, (T.gait.wall - p[2]) * 3))); // at the wall and what he wants is further along: he goes along it
         const own = shuffle(goal, i.legL || i.legR, dt);
-        if (gait.step({ L: i.legL || own === 'L', R: i.legR || own === 'R' }, body.legs, stage, beat, i.lean, dt)) { gait.reset(); body.knockDown(); }
+        if (gait.step({ L: i.legL || own === 'L', R: i.legR || own === 'R' }, body.legs, mv ? 0 : stage, mv ? 0 : beat, i.lean, dt)) { gait.reset(); body.knockDown(); }
         const leg = (s: Side) => ((s === 'L' ? gait.legL : gait.legR) ? stride(s) : false);
         if (gait.legL || gait.legR) ahead = clearance(); else ahead = 9;
         m.legL = leg('L'); m.legR = leg('R');
@@ -434,11 +436,12 @@ export function createHero(): Module & HeroX {
         m.roll = -T.beat.roll * k; // the head goes where the weight goes
         keys = { L: i.legL, R: i.legR };
       }
-      m.stage = stage;
+      m.stage = stage; m.bored = bored(c);
       m.lean = bowLeft > 0 ? 1 : (i.bow ? 1 : 0) - (i.lean ? 1 : 0);
       // both feet down and a hand at work: he braces, and the swaying waits
       const working = !m.legL && !m.legR && !body.fallen && body.legs.L.phase === 'stand' && body.legs.R.phase === 'stand' && SIDES.some(atWork);
       m.assist = Math.max(working ? T.hand.steady : 0.3, T.stage.assist[stage]! - T.gait.weaken * gait.wobble);
+      if (move) m.assist = Math.max(m.assist, T.hand.steady); // finding his spot is housekeeping, not a test
       if (working && SIDES.some((s) => arms[s].aim || arms[s].closing || arms[s].held?.drink)) { m.sway = [m.sway[0] * T.beat.settled, m.sway[1] * T.beat.settled]; m.roll *= T.beat.settled; }
 
       leanIn = 0;

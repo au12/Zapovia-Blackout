@@ -61,7 +61,7 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
       case 'teeth': return new THREE.MeshPhysicalMaterial({ map: t_('teeth'), color: id === 'hero' ? 0xb99a62 : 0xcdbb94, roughness: 0.3, vertexColors: true });
       case 'tongue': return new THREE.MeshPhysicalMaterial({ map: t_('tongue'), color: 0xb87a74, roughness: 0.35, vertexColors: true });
       case 'cards:gray': return hairMaterial(t_('strands'), 0xbdb7aa, true);
-      case 'cards:dark': return hairMaterial(t_('strands'), id === 'officer' ? 0x6a5c4e : 0x3a3029, true);
+      case 'cards:dark': return hairMaterial(t_('strands'), id === 'officer' ? 0x7a6b5b : 0x75645a, true);
       case 'cards:red': return hairMaterial(t_('strands'), 0x9c4a22, true);
       case 'hair:dark': return hairMaterial(t_('hair_dark'), 0x8d7a68, false);
       case 'hair:roll': return plain(0x7d3a1c, 0.5);
@@ -75,7 +75,7 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
       case 'trousers': return cloth(0x2c3036, 'twill', 6, 0.25);
       case 'vest': return cloth(0xcfc8b6, 'knit', 9, 0.3, 0.95, { side: THREE.DoubleSide });
       case 'tracksuit': return cloth(0x27405e, 'knit', 14, 0.22, 0.8, { sheen: 0.3 });
-      case 'cardigan': return cloth(0x6e4a58, 'knit', 5, 0.5, 0.98, { side: THREE.DoubleSide, sheen: 0.4, bump: 1.3 });
+      case 'cardigan': return cloth(0x6e4a58, 'knit', 8, 0.4, 0.98, { side: THREE.DoubleSide, sheen: 0.4, bump: 0.7 });
       case 'dress': return new THREE.MeshStandardMaterial({ map: t_('dress'), color: 0x7f8896, roughness: 0.93, side: THREE.DoubleSide, vertexColors: true });
       case 'apron': return cloth(0xf2ead8, 'twill', 8, 0.16, 0.9, { map: t_('floral'), side: THREE.DoubleSide });
       case 'scarf': return cloth(0xffffff, 'twill', 9, 0.18, 0.85, { map: t_('scarf'), side: THREE.DoubleSide, sheen: 0.3 });
@@ -113,6 +113,7 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
       const attrs = g.morphAttributes.position.map((a) => { const d = read(a, 3); for (let i = 0; i < d.length; i++) d[i]! += pos[i]!; const moved = new Float32Array(fit.bake(world(d), si, sw, 4).positions); for (let i = 0; i < moved.length; i++) moved[i]! -= still[i]!; return new THREE.BufferAttribute(moved, 3); });
       morphs.set(part, { names: attrs.map((_, k) => dict.find((e) => e[1] === k)?.[0] ?? String(k)), attrs });
     });
+    roundShoulders(source, fit);
     // skin near a joint turns half as far as the limb, so elbows and shoulders keep their volume
     const bone = (n: string) => source.boneNames.indexOf(n), halves = JOINTS.map(([a, b]) => [bone(a), bone(b)] as [number, number]).filter(([a, b]) => a >= 0 && b >= 0), nb = source.boneCount;
     for (const { geometry: g } of source.parts) {
@@ -243,4 +244,19 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
       for (const m of roots.values()) m.traverse((o) => { const s = o as THREE.Mesh; if (s.isMesh) { s.geometry.dispose(); (s.material as THREE.Material).dispose(); } });
     },
   };
+}
+
+/** Fitted to the physics rig the shoulders come out square and high. Press them down into a slope, normals too. */
+function roundShoulders(source: RagdomSkinSource, fit: { fitWorld: Float64Array }) {
+  const at = source.boneNames.indexOf('upperarm_l') * 16, sx = Math.abs(fit.fitWorld[at + 12]!), sy = fit.fitWorld[at + 13]!, y0 = sy - 0.06, S = THREE.MathUtils.smoothstep, skip = new Set(['head', 'neck_01'].map((n) => source.boneNames.indexOf(n)));
+  for (const { geometry: g } of source.parts) {
+    const p = g.attributes.position!, n = g.attributes.normal!, si = g.attributes.skinIndex!, sw = g.attributes.skinWeight!;
+    for (let i = 0; i < p.count; i++) {
+      let neck = 0; for (let k = 0; k < 4; k++) if (skip.has(si.getComponent(i, k))) neck += sw.getComponent(i, k); if (neck > 0.9) continue;
+      const x = p.getX(i), y = p.getY(i), out = Math.abs(x), k = 0.6 * S(out, 0.05, 0.19) * (1 - neck);
+      if (y > y0 && k > 0) { p.setY(i, y0 + (y - y0) * (1 - k)); w.set(n.getX(i) + Math.sign(x) * 0.35 * k, n.getY(i) / (1 - k * 0.7), n.getZ(i)).normalize(); n.setXYZ(i, w.x, w.y, w.z); }
+      if (y > sy - 0.24 && out > sx) p.setX(i, Math.sign(x) * (sx + (out - sx) * (1 - 0.28 * S(y, sy - 0.24, sy - 0.05))));
+    }
+    p.needsUpdate = n.needsUpdate = true;
+  }
 }

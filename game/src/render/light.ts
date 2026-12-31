@@ -58,10 +58,12 @@ export function lit(m: THREE.Material, shell = false, person = false): void {
     sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 { vec3 zp = zWorld(), zn = inverseTransformDirection(normal, viewMatrix), L = uBulbPos-zp; float d2 = dot(L,L), side = (1.-smoothstep(.15, .315, L.y/sqrt(d2)))*mix(.30, 1., smoothstep(-.05, .30, L.y/sqrt(d2))); // outside the lamp's cone; an old enamel shade keeps the upper walls dim
   if (zp.z > -2.45 && abs(zp.x) < 3.6) reflectedLight.directDiffuse += uBulbCol*side*max(dot(L,zn),0.)/(max(d2,.03)*sqrt(max(d2,1e-4)))*BRDF_Lambert(material.diffuseColor); }`);
+    // edge pixels of thin skin and hair can catch a wild highlight; none is brighter than this
+    if (/^(skin|cards)/.test(m.name)) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = min(gl_FragColor.rgb, vec3(1.7));');
     if (person) sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-if (uHero.w > 0.) { float t = -vViewPosition.z/uHero.z; vec2 o = -vViewPosition.xy - uHero.xy*t; float in_ = smoothstep(.62, .34, abs(o.x)/max(t,.2))*smoothstep(1.35, 1.1, abs(o.y)/max(t,.2))*smoothstep(.93, .8, t)*uHero.w; if (fract(52.9829189*fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715)))) < in_*.82) discard; }`);
+if (uHero.w > 0.) { float t = -vViewPosition.z/uHero.z; vec2 o = -vViewPosition.xy - uHero.xy*t; float in_ = smoothstep(.62, .34, abs(o.x)/max(t,.2))*smoothstep(1.75, 1.45, abs(o.y)/max(t,.2))*smoothstep(.93, .8, t)*uHero.w; if (fract(52.9829189*fract(dot(floor(gl_FragCoord.xy), vec2(.06711056,.00583715)))) < in_*.82) discard; }`);
   };
-  m.customProgramCacheKey = () => `${key}|lit${+shell}${+person}`; m.needsUpdate = true;
+  m.customProgramCacheKey = () => `${key}|lit${+shell}${+person}${+/^(skin|cards)/.test(m.name)}`; m.needsUpdate = true;
 }
 
 export class BakedLight {

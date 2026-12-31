@@ -18,8 +18,8 @@ const SIDES: Side[] = ['L', 'R'];
 
 /** Tunables, live: the controls lead may change any of them at run time. */
 export const BODY = {
-  stepLength: 0.5, strideTime: 0.42, dropTime: 0.13, minLift: 0.13, // m past the other foot; s of holding for it; s to come down; s a tap lifts it at least
-  maxLead: 0.34, // m a foot may land ahead of the hips
+  stepLength: 0.59, strideTime: 0.42, dropTime: 0.13, minLift: 0.13, // m past the other foot; s of holding for it; s to come down; s a tap lifts it at least
+  maxLead: 0.38, // m a foot may land ahead of the hips
   shift: 0.78, lead: 0.2, // part of the weight over the standing foot; m the hips get ahead of it in a full step
   catchAt: 0.16,          // m his weight may leave his feet before he takes a step to catch it
   pinMax: 1500, // N that tear a planted foot off its spot
@@ -74,6 +74,8 @@ export interface BodyCmd {
   rise: boolean;
   /** walking style, 0 sober .. 3 rubber */
   stage?: number;
+  /** what he does when nobody plays (src/comedy/bored.ts); any other command wins */
+  bored?: { kind: string; t: number; sec: number } | null;
 }
 export interface Grip { body: BodyId | null; joint: number | null; point: Vec3; t: number; fixed: boolean; local: Vec3 }
 
@@ -98,7 +100,7 @@ export class HeroBody {
   private pulls: Vec3 = [0, 0, 0]; private lean = 0; private planted = 0; private settle = 1; private peakFall = 0;
   /** the planned footsteps and the planned hips */
   readonly plan: Record<Side, Plan> = { L: newPlan(0), R: newPlan(0) };
-  private hip: Vec3 = [0, 0, 0]; private hipV: Vec3 = [0, 0, 0]; private front: Side = 'L'; private quiet = 0; private ground = 0; private idle = 0; private stridePhase = 0; private list = 0;
+  private hip: Vec3 = [0, 0, 0]; private hipV: Vec3 = [0, 0, 0]; private front: Side = 'L'; private riseFails = 0; private quiet = 0; private ground = 0; private idle = 0; private stridePhase = 0; private list = 0;
   private fallDir: Vec3 = [0, 0, 1]; private fallFwd = 1; private riseFront = true; private riseAt: Vec3 = [0, 0, 0]; private riseFrom: Vec3 = [0, 0, 0]; private riseFeet: Record<Side, Vec3> = { L: [0, 0, 0], R: [0, 0, 0] }; private riseMove = { L: 0, R: 0 };
   private readonly start: { pos: Vec3; heading: number };
 
@@ -184,6 +186,7 @@ export class HeroBody {
     this.shockLeft = Math.max(0, this.shockLeft - dt);
     this.lean = approach(this.lean, clamp(this.cmd.lean, -1, 1), dt * 4);
     this.updateMode(dt);
+    this.sim.handsOff?.(this.mode !== 'up' || this.modeT < 0.6);
     // planted feet hold the hips: beyond twistFree he must lift a foot to turn further
     const moving = this.legs.L.phase !== 'stand' || this.legs.R.phase !== 'stand';
     if (moving || this.mode !== 'up') this.planted = this.headingNow;
@@ -194,6 +197,11 @@ export class HeroBody {
     this.planFeet(dt); this.planHips(dt);
     this.updateGrip('L', dt); this.updateGrip('R', dt);
     this.arm('L', this.cmd.reachL); this.arm('R', this.cmd.reachR);
+    // nobody and nothing lifts a fallen man off the floor: over the height he should have now, upward help stops and he comes down
+    if (this.mode !== 'up') {
+      const top = this.ground + (this.mode === 'rising' ? this.riseCurve().height : 0.5), high = this.st[1]! - top - 0.12;
+      if (high > 0) { this.pulls[1] = Math.min(0, this.pulls[1]); if (this.st[8]! > -0.6) this.pulls[1] -= Math.min(900, 2500 * high + 500 * Math.max(0, this.st[8]!)); }
+    }
     if (this.pulls[0] || this.pulls[1] || this.pulls[2]) { this.sim.force(this.ids[0]!, this.pulls); this.pulls = [0, 0, 0]; }
   }
 
@@ -224,11 +232,11 @@ export class HeroBody {
       if (this.cmd.rise && this.modeT > BODY.downTime) { this.mode = 'rising'; this.modeT = 0; this.startRise(); }
     } else {
       // nobody stands up upside down: the climb waits (a while) until he has turned the right way
-      const wrong = this.tilt - Math.abs(this.riseCurve().pitch) * D; this.riseK = Math.min(1, this.riseK + dt / BODY.riseTime * (wrong < 0.8 || this.modeT > BODY.riseTime ? 1 : 0.45));
+      const wrong = this.tilt - Math.abs(this.riseCurve().pitch) * D; this.riseK = Math.min(1, this.riseK + dt / BODY.riseTime * (wrong < 0.8 || this.modeT > BODY.riseTime ? 1 : 0.65));
       const k = this.riseFront ? 0 : ROCK * smooth((this.riseK - 0.3) / 0.35); this.riseAt = [this.riseFrom[0] + Math.sin(this.headingNow) * k, 0, this.riseFrom[2] + Math.cos(this.headingNow) * k];
       const p = this.pelvis(), under = (s: Side): boolean => { const f = this.foot(s); return this.grounded(s) && Math.hypot(f[0] - p[0], f[2] - p[2]) < 0.45; };
-      if (this.st[1]! > this.restY - 0.12 + this.ground && this.tilt < 0.32 && this.riseK >= 0.8 && Math.hypot(...this.velocity()) < 1 && (under('L') || under('R'))) { this.mode = 'up'; this.riseK = 1; this.modeT = 0; this.replan(); this.onUp(); }
-      else if (this.modeT > BODY.riseTime + 1.8) { this.mode = 'down'; this.modeT = 0; }
+      if (this.st[1]! > this.restY - 0.12 + this.ground && this.tilt < 0.32 && this.riseK >= 0.8 && Math.hypot(...this.velocity()) < 1 && (under('L') || under('R'))) { this.mode = 'up'; this.riseK = 1; this.modeT = this.riseFails = 0; this.replan(); this.onUp(); }
+      else if (this.modeT > BODY.riseTime + 1.8) { this.mode = 'down'; this.modeT = 0; if (++this.riseFails >= 2) { this.release('L', true); this.release('R', true); } } // whatever he hangs on keeps him down
     }
   }
   private updateLeg(s: Side, cmd: LegCmd, dt: number): void {
@@ -439,7 +447,7 @@ export class HeroBody {
   private drive(out: any, time: number, states: Float32Array): void {
     const rig = this.rig, pose = this.pose, B = BODY, c = this.cmd, L = this.legs, P = this.plan, up = this.mode === 'up', S = STYLE[this.stage]!, st = this.st, J = (n: string): number => rig.jointIndex(n);
     const down = this.mode === 'down', rising = this.mode === 'rising', bracing = down && this.modeT < B.braceTime;
-    const tone = c.tone * (bracing ? 0.55 : down ? 0.14 : 1) * (this.shocked ? 2.2 : 1);
+    const tone = c.tone * (bracing ? 0.4 : down ? 0.14 : 1) * (this.shocked ? 2.2 : 1);
     setPoseIdentity(pose);
     const pel = this.pelvis(), Q = this.quat(0), h = this.headingNow, fx = Math.sin(h), fz = Math.cos(h);
     const lifted = SIDES.filter((s) => L[s].phase === 'lift'), over = this.overheld();
@@ -471,13 +479,18 @@ export class HeroBody {
     let flex = sp + S.slouch + speed * 2, bend = c.roll / 2 + w2 * 0.16 - this.list * S.roll * D, nod = up ? S.nod - sp * 0.35 : 0;
     if (rising) { const r = this.riseCurve(); flex = r.flex; nod = -r.flex * 0.5; bend = 0; }
     if (bracing) { flex = this.fallFwd > 0 ? 4 : 24; nod = this.fallFwd > 0 ? -25 : 34; } // chin away from the floor
+    const act = this.act();
+    if (act?.kind === 'sleep') { // sinks, sways, and wakes with a start
+      const start = clamp((act.t - act.sec + 0.7) / 0.12, 0, 1) * clamp((act.sec - act.t) / 0.4, 0, 1), k = smooth(act.t / 2.5) * (1 - start), snore = Math.sin(act.t * 2.03);
+      flex += k * (13 + 2 * snore) - start * 9; nod += k * (44 + 5 * snore) - start * 18; bend += k * 0.13 * Math.sin(act.t * 1.1);
+    } else if (act) { nod += act.in * (act.kind === 'medal' ? 26 : act.kind === 'count' ? 22 : act.kind === 'lecture' ? -5 + 4 * Math.sin(act.t * 5.2) : -4); bend += act.in * (act.kind === 'conduct' ? 0.07 * Math.sin(act.t * 3.3) : 0); if (act.kind === 'lecture' || act.kind === 'conduct') flex -= 4 * act.in; }
     const twist = c.twist / 2 + sw * S.twist * D;
     setJointAngles(rig, pose, 'lumbar', { flexion: flex * D + w1 * 0.1, lateralBend: bend, rotation: twist });
     setJointAngles(rig, pose, 'thoracic', { flexion: flex * D + w1 * 0.1 - breath * D, lateralBend: bend, rotation: twist });
     setJointAngles(rig, pose, 'neck', { flexion: (nod * 0.5 + breath * 0.5) * D, lateralBend: -bend, rotation: -twist }); setJointAngles(rig, pose, 'head', { flexion: nod * 0.5 * D, lateralBend: -bend * 0.7, rotation: -twist * 0.8 });
     // ---- arms
     for (const s of SIDES) {
-      const k = s === 'L' ? '_l' : '_r', sg = s === 'L' ? 1 : -1, reach = this.aimPoint(s);
+      const k = s === 'L' ? '_l' : '_r', sg = s === 'L' ? 1 : -1, reach = this.aimPoint(s) ?? this.actHand(s);
       if (reach) {
         const p = this.hand(s), h0 = this.vec(s === 'L' ? 4 : 5); // IK places the hand's centre, we want the palm
         solveArmIK(rig, s === 'L' ? 'left' : 'right', states, [reach[0] - p[0] + h0[0], reach[1] - p[1] + h0[1], reach[2] - p[2] + h0[2]], pose);
@@ -497,7 +510,7 @@ export class HeroBody {
       const sd: Side = k === '_l' ? 'L' : 'R', on = this.aimPoint(sd), str1 = sd === 'L' ? c.armL : c.armR;
       for (const n of ['hip', 'knee', 'ankle']) out.tone[J(n + k)] = B.legTone * tone * (n === 'ankle' ? 1.2 : 1);
       const locked = this.grips[sd]?.joint != null && this.grips[sd]!.body === null && !on; // hanging from the wall: a loose arm
-      const arm = bracing || rising ? 1.1 : on ? B.reachTone * (0.3 + 0.7 * clamp(str1, 0, 1)) : locked ? 0.2 : B.armTone * S.armTone;
+      const arm = bracing || rising ? 1.1 : !on && act && this.actHand(sd) ? 0.8 : on ? B.reachTone * (0.3 + 0.7 * clamp(str1, 0, 1)) : locked ? 0.2 : B.armTone * S.armTone;
       for (const n of ['clavicle', 'shoulder', 'elbow', 'wrist']) out.tone[J(n + k)] = arm * (bracing || rising ? 1 : tone);
     }
     out.minVelocityIterations = 8;
@@ -574,6 +587,23 @@ export class HeroBody {
     f[0] += dx * m; f[2] += dz * m; this.riseMove[s] = d; return f;
   }
   private riseAir(s: Side): number { return Math.min(0.09, this.riseMove[s] * 0.5); }
+  /** the bored act of this step, or null: any command, grip or stumble ends it at once */
+  private act(): { kind: string; t: number; sec: number; in: number } | null {
+    const b = this.cmd.bored, c = this.cmd;
+    if (!b || this.mode !== 'up' || c.reachL || c.reachR || c.lean || this.legs.L.phase !== 'stand' || this.legs.R.phase !== 'stand') return null;
+    return { ...b, in: smooth(b.t / 0.7) * smooth((b.sec - b.t) / 0.5) };
+  }
+  /** where a hand goes in a bored act, from the chest: left, up, forward */
+  private actHand(s: Side): Vec3 | null {
+    const a = this.act(); if (!a || this.grips[s] || a.in < 0.15) return null;
+    const t = a.t, R = s === 'R'; let p: Vec3 | null = null;
+    if (a.kind === 'medal') p = R ? [0.075 + 0.022 * Math.cos(t * 9), 0.02 + 0.022 * Math.sin(t * 9), 0.17] : null;
+    else if (a.kind === 'lecture') { const beat = Math.max(0, Math.sin(t * 5.2)); p = R ? [-0.24, 0.2 + 0.09 * beat, 0.33 + 0.04 * beat] : Math.sin(t * 0.9) > 0.2 ? [0.3, -0.12, 0.3 + 0.05 * Math.sin(t * 2.6)] : null; }
+    else if (a.kind === 'conduct') { const w = t * 6.6, x = 0.27 + 0.1 * Math.sin(w / 2); p = [R ? -x : x, 0.14 + 0.13 * Math.cos(w), 0.33]; }
+    else if (a.kind === 'count') { const n = Math.floor(t / 0.75) % 5, tap = Math.abs(Math.sin(t * Math.PI / 0.75)); p = R ? [0.05 + n * 0.016, -0.02 + 0.07 * tap, 0.3] : [0.09, -0.06, 0.3]; }
+    if (!p) return null;
+    const c = this.chest(), q = qrot(c.rot, p); return add(c.pos, q);
+  }
   /** what a hand does by itself while he falls or gets up */
   private helpHand(s: Side): Vec3 | null {
     if (this.grips[s]) return null;

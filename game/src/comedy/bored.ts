@@ -1,6 +1,7 @@
 /** Nobody touches the keys: Gennady entertains himself. Any input ends it in the same step. */
 import type { Ctx } from '../contract';
 import type { WorldX } from '../world';
+import { lastInput } from '../input/activity';
 import { job } from '../rules/job';
 
 export const BORED = ['medal', 'sleep', 'lecture', 'conduct', 'count'] as const;
@@ -17,6 +18,7 @@ export class Bored {
   get now(): BoredState | null { return this.c ? bored(this.c) : null; }
   stop(): void { if (this.c) states.set(this.c.state, null); this.still = 0; this.wait = FIRST; }
   private input(): boolean {
+    const at = lastInput(this.c); if (at !== null) return Math.abs(this.c.sim.time - at) < 0.03; // real events only: the sticking cursor moves with him
     const i = this.c.input, moved = Math.hypot(i.aim[0] - this.aim[0], i.aim[1] - this.aim[1]) > 0.004; if (moved) this.aim = [i.aim[0], i.aim[1]];
     return moved || i.legL || i.legR || i.bow || i.lean || i.handL || i.handR || i.toggleCamera;
   }

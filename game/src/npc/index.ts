@@ -63,8 +63,8 @@ export function createNpc(): Module & NpcX {
       const hv = sim.vel(other), d: Vec3 = [body.pos[0] - k.point[0], 0, body.pos[2] - k.point[2]], l = Math.hypot(d[0], d[2]) || 1, toward = (hv[0] * d[0] + hv[2] * d[2]) / l - (body.vel[0] * d[0] + body.vel[2] * d[2]) / l;
       const reaching = /hand|forearm/.test(ot) && (ot.endsWith('_l') ? c.input.handL : c.input.handR), at: Vec3 = [...c.hero.head()];
       if (w.t - (touched.get(v) ?? -9) < 0.5) return;
-      if (reaching && toward > 1.9 && body.steady && !c.hero.fallen && c.state.time > 1) { // a real shove, with the hand
-        touched.set(v, w.t); hitBy(v, 'hero'); body.knock([d[0] / l, 0, d[2] / l], toward > 2.7 ? 56 : 13); inc({ kind: 'shove', actor: 'hero', victim: v, pos: k.point, loud: 4 }); if (m) w.notice(m, at, { gesture: 'gasp', bark: 'shoved', anger: 0.6, surprise: 0.9 });
+      if (reaching && toward > 1.6 && body.steady && !c.hero.fallen && c.state.time > 1) { // a real shove, with the hand
+        touched.set(v, w.t); hitBy(v, 'hero'); body.knock([d[0] / l, 0, d[2] / l], toward > 2.3 ? 56 : 13); inc({ kind: 'shove', actor: 'hero', victim: v, pos: k.point, loud: 4 }); if (m) w.notice(m, at, { gesture: 'gasp', bark: 'shoved', anger: 0.6, surprise: 0.9 });
       } else if (toward > 0.35 && body.steady) { // brushed: she makes room, and only a hard bump gets a slap on the arm
         touched.set(v, w.t); const hard = toward > 1.1; body.sidestep(d, hard ? 0.75 : 0.5, 0.4); if (!hard) { if (m) m.look = 'hero'; return; }
         hitBy(v, 'hero'); inc({ kind: 'bump', actor: 'hero', victim: v, pos: k.point, loud: 2 }); if (m) w.notice(m, at, { gesture: m.p.temper > 0.9 ? 'swat' : 'hips', bark: 'bump', anger: c.state.stage ? 0.25 : 0, every: 4, surprise: 0.5 });
@@ -123,7 +123,7 @@ export function createNpc(): Module & NpcX {
     }
     if (!m.body.steady || (m.beat && w.t < m.beat.until) || (m.task?.firm && m.taskT < m.task.max)) return;
     const best = options(w, m)[0], now = m.task;
-    if (!best || (now && (best.id === now.id || best.score < now.score + (now.id === 'home' ? 1.5 : 12)))) return;
+    if (!best || (now && (best.id === now.id || best.score < now.score + (now.id === 'home' ? 1.5 : best.id === 'home' ? 0 : 12)))) return;
     finish(m); m.task = best; m.taskT = 0; m.spot = null; m.path = null; m.doorT = 0; m.body.blockedFor = 0; m.tasksRun[best.id] = (m.tasksRun[best.id] ?? 0) + 1;
   }
   function finish(m: Mind, failed = false) { const t = m.task; m.task = null; t?.end?.(); if (t && failed) m.cool.set(t.id, Math.max(m.cool.get(t.id) ?? 0, w.t + 3)); m.body.gesture(m.candle ? 'candle' : 'none'); m.body.stand(); m.body.low = false; m.body.gestures.hold = {}; m.look = m.spot = null; if (t?.id === 'fetch') m.prop = null; }

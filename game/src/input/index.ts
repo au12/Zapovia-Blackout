@@ -1,6 +1,8 @@
 /** Keyboard, trackpad and mouse. Nothing needs a drag. Held keys survive nothing: blur or a hidden tab releases everything. */
 import type { Ctx, Input, Module } from '../contract';
+import { markInput } from './activity';
 import { Cursor } from './cursor';
+export { lastInput } from './activity';
 
 type Held = 'legL' | 'legR' | 'bow' | 'lean' | 'handL' | 'handR';
 type Edge = 'toggleCamera' | 'pause' | 'restart';
@@ -25,6 +27,7 @@ export class InputState {
   private raw: [number, number] = [0, 0];
   private arrows = new Map<string, [number, number]>(); private hops: [number, number] = [0, 0];
   cursor: Cursor | null = null;
+  private rest: [number, number] = [0, 0]; private known = false;
   constructor(out: Input = blankInput()) { this.out = out; }
   arrow(code: string, on: boolean) { const a = ARROW[code]; if (!a) return; if (on) { this.arrows.set(code, a); this.hops = [a[0], a[1]]; } else this.arrows.delete(code); }
   press(k: Held) { this.down.add(k); this.tapped.add(k); }
@@ -33,6 +36,8 @@ export class InputState {
   move(x: number, y: number) { this.raw = [x, y]; }
   clear() { this.down.clear(); this.tapped.clear(); this.edges.clear(); this.arrows.clear(); this.hops = [0, 0]; }
   step(gain = 1, dt = 1 / 60) {
+    const far = Math.hypot(this.raw[0] - this.rest[0], this.raw[1] - this.rest[1]) > 0.005; // a finger trembling on the pad is rest
+    if (this.cursor && (far || !this.known || this.down.size || this.tapped.size || this.edges.size || this.arrows.size || this.hops[0] || this.hops[1])) { this.known = true; this.rest = [this.raw[0], this.raw[1]]; markInput(this.cursor.c); }
     const o = this.out, c = (v: number) => Math.max(-1, Math.min(1, v * gain));
     for (const k of HELD_ALL) o[k] = this.down.has(k) || this.tapped.has(k);
     for (const k of EDGE_ALL) o[k] = this.edges.has(k);

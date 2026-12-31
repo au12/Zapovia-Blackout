@@ -17,7 +17,7 @@ export function* walk(b: Bot, x: number, z: number, near = 0.25, sec = 60): Scri
   for (let t = sec; t > 0;) {
     if (hero(b).fallen) yield* up(b);
     const p = b.ctx.hero.pelvis(), dx = x - p[0], dz = z - p[2], d = Math.hypot(dx, dz); if (d < near) break;
-    const to: Vec3 = d > 0.6 ? [x, 0.6, z] : [p[0] + (dx / d) * 0.9, 0.6, p[2] + (dz / d) * 0.9]; look(b, to);
+    const to: Vec3 = d > 0.6 ? [x, 0.02, z] : [p[0] + (dx / d) * 0.9, 0.02, p[2] + (dz / d) * 0.9]; /* the floor there: a point in the air lands behind him when he walks toward the camera */ look(b, to);
     const hold = Math.min(0.5, 0.22 + d * 0.4), beat = b.ctx.state.stage === 3;
     if (beat) { for (let i = 0; i < 200; i++) { const s = Math.sin((2 * Math.PI * b.ctx.state.time) / 3.2); if (left ? s > 0.1 : s < -0.1) break; yield; t -= DT; } }
     for (let h = hold; h > 0; h -= DT, t -= DT) { look(b, to); if (left) b.legL = true; else b.legR = true; yield; }

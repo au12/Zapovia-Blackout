@@ -31,7 +31,7 @@ export class Maker {
   ring(r: number, t: number, m: string, at?: V, rot?: V, arc = TAU) { return this.put(new THREE.TorusGeometry(r, t, t < 0.002 ? 4 : 6, Math.max(6, Math.round((round(r) * 1.2 * arc) / TAU)), arc), m, at, rot); }
   ball(r: number, m: string, at?: V) { return this.put(new THREE.SphereGeometry(r, round(r), Math.max(4, round(r) - 4)), m, at); }
   turned(m: string, ...p: [number, number][]) { return this.put(new THREE.LatheGeometry(p.map(([x, y]) => new THREE.Vector2(x, y)), 40), m); }
-  wire(r: number, m: string, ...p: V[]) { return this.put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map((v) => new THREE.Vector3(...v))), (p.length - 1) * (r < 0.0025 ? 4 : 10), r, r < 0.0025 ? 4 : 8), m); }
+  wire(r: number, m: string, ...p: V[]) { return this.put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map((v) => new THREE.Vector3(...v))), (p.length - 1) * (r < 0.0025 ? 4 : 18), r, r < 0.0025 ? 4 : 8), m); }
   /** a printed plate facing +Z, `px` pixels wide */
   print(w: number, h: number, at: V, px: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, rot?: V) { const r = print(px, Math.round((px * h) / w), draw), g = new THREE.PlaneGeometry(w, h), U = g.attributes.uv!; for (let i = 0; i < 4; i++) U.setXY(i, r[0] + U.getX(i) * (r[2] - r[0]), r[1] + U.getY(i) * (r[3] - r[1])); return this.put(g, 'print', at, rot); }
   /** a slotted screw facing +Z */

@@ -51,5 +51,14 @@ def floral():
     im*=(.94+.06*noise(N,6,3))[...,None];save(im,'floral',84)
     # the scarf: a dark red ground with a border-less rose pattern
     m=im.copy();bg=np.abs(m-np.array([.93,.9,.82])).sum(-1)<.22;m[bg]=np.array([.5,.07,.09])*(.9+.1*noise(N,6,4))[bg][:,None];save(m,'scarf',84)
+def printed():
+    from PIL import ImageDraw,ImageFont;import glob
+    f=[x for x in glob.glob('/usr/share/fonts/**/*.ttf',recursive=True) if 'Bold' in x and 'Sans' in x and 'Oblique' not in x and 'Italic' not in x][0];print(f)
+    i=Image.new('L',(1024,448),0);d=ImageDraw.Draw(i)
+    for s,y,h in(('HOUSING DEPT.',30,175),('ELECTRICAL  No. 12',245,150)):
+        z=ImageFont.truetype(f,h);b=d.textbbox((0,0),s,font=z);l=Image.new('L',(b[2]-b[0],b[3]-b[1]),0);ImageDraw.Draw(l).text((-b[0],-b[1]),s,font=z,fill=255);i.paste(l.resize((960,h)),(32,y))
+    a=np.asarray(i,np.float32)/255;n1=noise(1024,9,50)[:448];n2=noise(1024,60,51)[:448]
+    for x in range(0,1024,74):a[:,x:x+7]*=.15 # stencil bridges
+    a*=np.clip((n1*.6+n2*.7-.38)*5,0,1);im=np.dstack([np.ones_like(a)*.86,np.ones_like(a)*.82,np.ones_like(a)*.7,a]);Image.fromarray((im*255).astype(np.uint8)).save(O+'print.webp',quality=90)
 if __name__=='__main__':
     for f in sys.argv[1:] or['fabric','pores','strands','floral']:globals()[f]()

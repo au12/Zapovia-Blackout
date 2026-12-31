@@ -10,7 +10,7 @@ const TOP = new Set(['arrive', 'reach', 'hold', 'shaken', 'called', 'haul', 'let
 const LOW = new Set(['mutter', 'curious', 'gossip', 'gossipback', 'candle', 'sulk', 'calm', 'drink', 'sneak', 'film', 'notes', 'thanks', 'whisper', 'whisperback', 'comfort', 'comforted', 'toy', 'toyjoin', 'peek', 'bye', 'gasp']);
 const FLATS: FlatId[] = ['f11', 'f12', 'f13', 'f14', 'f16'];
 const GAP = 0.9, SAME = 4, WAIT = 2.5, RUN = 4, HUSH = 4.5, IDLE = 16;
-interface Want { who: Voice | 'hero'; key: string; rank: number; at: number; until: number }
+interface Want { who: Voice | 'hero'; key: string; rank: number; at: number; until: number; /** how cross, for the voice */ anger: number }
 
 export function createComedy(): Module & { readonly bored: { kind: string; t: number } | null } {
   let c: Ctx, clock = 0, busy = 0, rank = 0, quiet = 0, run = 0, idle = 0, dark = false, lit = false, bows = 0, holding = false, hinted = '', rings: number[] = [], shouted = -99, toy = new Map<string, number>();
@@ -35,7 +35,7 @@ export function createComedy(): Module & { readonly bored: { kind: string; t: nu
     const i = bag.splice(at, 1)[0]!; recent.set(key, i); said.push(text(pool[i]!)); if (said.length > 24) said.shift();
     return pool[i]!;
   }
-  const ask = (who: Want['who'], key: string, r: number, delay = 0) => { if (c.state.phase === 'play' || key === 'won' || key === 'lost') wants.push({ who, key, rank: r, at: clock + delay, until: clock + delay + WAIT }); };
+  const ask = (who: Want['who'], key: string, r: number, delay = 0, anger = 0) => { if (c.state.phase === 'play' || key === 'won' || key === 'lost') wants.push({ who, key, rank: r, at: clock + delay, until: clock + delay + WAIT, anger }); };
   function speak(w: Want): boolean {
     const id = `${w.who}:${w.key}`;
     let line: Line | null, who: NpcId | 'hero', name: string | undefined;
@@ -48,7 +48,7 @@ export function createComedy(): Module & { readonly bored: { kind: string; t: nu
     if (!line) return false;
     const heard = who !== 'hero' && c.state.stage > 0 && line[1] && line[1] !== line[0] ? line[1] : undefined;
     const sec = Math.min(4.6, 1.3 + (line[0].length + (heard?.length ?? 0)) * 0.05);
-    const e = { who, truth: line[0], sec, ...(heard ? { heard } : {}), ...(name ? { name } : {}) };
+    const e = { who, truth: line[0], sec, trigger: w.key, anger: w.anger, ...(heard ? { heard } : {}), ...(name ? { name } : {}) };
     busy = clock + sec; rank = w.rank; last.set(w.who, clock); idle = 0;
     // after a burst of lines the landing goes quiet, so the next one lands
     quiet = busy + (++run >= RUN ? HUSH : GAP); if (run >= RUN) run = 0;
@@ -67,8 +67,8 @@ export function createComedy(): Module & { readonly bored: { kind: string; t: nu
   function used(id: string): void {
     if (id.startsWith('bell-')) {
       rings = rings.filter((t) => clock - t < 20); rings.push(clock); const f = id.slice(5), who = ({ f11: 'valya', f12: 'tikhon', f13: 'olga', f14: 'professor' } as Record<string, Voice>)[f];
-      if (f === 'dead') { if (job(c).act === 1) { ask('hero', 'belldead', 3, 0.5); ask('tikhon', 'order', 3, 3); } else plays('belldead', 20); }
-      else if (who && who !== 'professor') ask(who, rings.length >= 3 ? 'bellagain' : 'bell', 2, 0.9);
+      if (f === 'dead') { if (job(c).act === 1) { ask('hero', 'belldead', 3, 0.5); ask('tikhon', 'order', 3, 3, 0.5); } else plays('belldead', 20); }
+      else if (who && who !== 'professor') ask(who, rings.length >= 3 ? 'bellagain' : 'bell', 2, 0.9, rings.length >= 3 ? 0.6 : 0.1);
       return;
     }
     switch (id) {
@@ -91,7 +91,7 @@ export function createComedy(): Module & { readonly bored: { kind: string; t: nu
       c = ctx; boredom.init(c, (kind, key, delay) => ask('hero', key, 1, delay)); const b = c.bus;
       const once: Record<string, string> = { fork: 'fork', pan: 'pan', sausage: 'sausage', tape: 'tape' };
       off.push(
-        b.on('npc:bark', (e) => { if (e.anger > 0.35) shouted = clock; ask(e.npc, e.trigger, TOP.has(e.trigger) ? 3 : LOW.has(e.trigger) ? 1 : 2); }),
+        b.on('npc:bark', (e) => { if (e.anger > 0.35) shouted = clock; ask(e.npc, e.trigger, TOP.has(e.trigger) ? 3 : LOW.has(e.trigger) ? 1 : 2, 0, e.anger); }),
         b.on('game:phase', (e) => {
           if (e.phase === 'play' && c.state.time === 0) ask('hero', 'start', 3, 1);
           if (e.phase === 'won' || e.phase === 'lost') { wants = []; busy = quiet = 0; ask('hero', e.phase, 3, 0.8); }

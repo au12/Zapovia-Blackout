@@ -10,6 +10,7 @@ import type { WorldX } from '../world';
 import { ROOM } from '../layout';
 import { LENS, activeMode, aimRay, cameraPose, setAspect, type CameraPose } from '../core/lens';
 import { Adapt, LADDER, firstRung } from './adapt';
+import { CameraBlend, PointBlend } from './blend';
 import { Batch, SHADOW, type Slot } from './batch';
 import { buildLanding, nightU, type Glow, type Landing } from './landing';
 import { BULB, BakedLight, FLAT, OUTSIDE, PANE, lit, uLight } from './light';
@@ -46,6 +47,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
   try { props?.fillProps?.(batch); } catch (e) { console.warn('render: props', e); }
   batch.build(); scene.add(batch.root);
   let c: Ctx, cast: Cast | null = null, dead = false, lost = false, time = 0, frames = 0, bulb = 0, power = 1, shockT = 0, sparkT = 0, level: Level = 'medium', auto: Adapt | null = null, fresh = true;
+  const lens = new CameraBlend(), points = new PointBlend(); let between = 1;
   const dummies = new Map<string, RagdomSkin>();
 
   /** the room's own picture for shiny things, taken once under the bulb and scaled by the light that really reaches them */
@@ -76,7 +78,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
 
   const sparks = new Sparks(), smoke = new Smoke(); scene.add(sparks.mesh, smoke.mesh);
   stairs.position.set(1.9, 2.35, 3.9);
-  const burst = (pos: Vec3, power: number) => { sparks.burst(pos, power); smoke.puff(pos, Math.round(3 + power * 7), 0.8); flash.position.set(pos[0], pos[1], pos[2] + 0.3); sparkT = Math.max(sparkT, 0.12 + power * 0.18); };
+  const burst = (pos: Vec3, power: number) => { sparks.burst(pos, power); smoke.puff(pos, Math.round(4 + power * 12), 0.8); flash.position.set(pos[0], pos[1], pos[2] + 0.3); sparkT = Math.max(sparkT, 0.12 + power * 0.18); };
   const testGlow = new THREE.Mesh(new THREE.SphereGeometry(0.0179, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffa030 })); testGlow.matrixAutoUpdate = false; testGlow.visible = false; testGlow.frustumCulled = false; scene.add(testGlow);
 
   // what a hand is about to take
@@ -86,7 +88,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, l = LEVELS[level], dpr = Math.min(devicePixelRatio || 1, l.cap), k = auto ? Math.min(devicePixelRatio || 1, LADDER[auto.rung]!.scale) : Math.min(dpr, 1.5) * l.scale;
     renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); post.size(Math.round(w * k), Math.round(h * k), l.samples, level === 'high' ? 1 : 0.8, level); mirror.size(Math.round(w * k * 0.5), Math.round(h * k * 0.5)); camera.aspect = wide.aspect = w / h; if (c) setAspect(c, w / h);
   };
-  const setLevel = (l: Level) => { if (l !== level || !lamp.shadow.map) { level = l; setTier(l); for (const s of [lamp, head]) { s.shadow.mapSize.setScalar(LEVELS[l].shadow); s.shadow.map?.depthTexture?.dispose(); s.shadow.map?.dispose(); s.shadow.map = null; } const k = 4096 / LEVELS[l].shadow; lamp.shadow.bias = -0.0002 - 0.0002 * k; lamp.shadow.normalBias = 0.012 + 0.008 * k; fresh = true; } size(); };
+  const setLevel = (l: Level) => { if (l !== level || !lamp.shadow.map) { level = l; setTier(l); for (const s of [lamp, head]) { s.shadow.mapSize.setScalar(LEVELS[l].shadow); s.shadow.map?.depthTexture?.dispose(); s.shadow.map?.dispose(); s.shadow.map = null; } const k = 4096 / LEVELS[l].shadow; lamp.shadow.bias = -0.0002 - 0.0002 * k; lamp.shadow.normalBias = 0.012 + 0.008 * k; lamp.shadow.radius = l === 'low' ? 1.2 : 4; fresh = true; } size(); };
   const gpu = () => { try { const g = renderer.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); return String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); } catch { return ''; } };
   const quality = () => { const ask = new URLSearchParams(location.search).get('quality') as Tier | null, q = ask ?? c.settings.quality; if (q !== 'auto') { auto = null; setLevel(q); return; } auto = new Adapt(firstRung(gpu()), LADDER.findIndex((r) => r.tier === 'high' && r.scale >= Math.min(2, devicePixelRatio || 1))); setLevel(LADDER[auto.rung]!.tier); };
   let wanted = '';
@@ -111,7 +113,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
       f.pane.emissiveIntensity = 2.4 * k; f.crack.opacity = Math.min(1, k * 1.3) * (1 - open); f.spill.opacity = Math.min(0.5, k * 0.16) * (1 - open); f.crack.visible = f.crack.opacity > 0.01; f.spill.visible = f.spill.opacity > 0.01; if (f.room) f.room.visible = open > 0.005; if (f.shade) f.shade.emissiveIntensity = 7 * k;
     }
     // headlamp: from his brow to where he looks
-    const h = c.hero.head(), aim = (c.hero as HeroX).aimPoint?.() ?? [h[0], 1.3, ROOM.minZ]; F.set(aim[0] - h[0], aim[1] - h[1], aim[2] - h[2]); if (F.lengthSq() < 0.04) F.set(0, 0, -1); F.normalize();
+    const h = points.at('head', between, c.hero.head()), aim = points.at('aim', between, (c.hero as HeroX).aimPoint?.() ?? [h[0], 1.3, ROOM.minZ]); F.set(aim[0] - h[0], aim[1] - h[1], aim[2] - h[2]); if (F.lengthSq() < 0.04) F.set(0, 0, -1); F.normalize();
     head.position.set(h[0] + F.x * 0.17, h[1] + 0.09, h[2] + F.z * 0.17); head.target.position.lerp(v.copy(head.position).addScaledVector(F, 2), Math.min(1, dt * 14)); air.dir.copy(head.target.position).sub(head.position).normalize();
     const hit = c.sim.raycast(head.position.toArray() as Vec3, air.dir.toArray() as Vec3, 8, ['hero']); reach = ease(reach, hit?.dist ?? 6, 12);
     head.intensity = (4 + 15 * (1 - power)) * Math.min(1, 0.22 + reach * 0.36); air.beam = head.intensity * (0.25 + 0.75 * (1 - power)); air.haze = lamp.intensity;
@@ -135,10 +137,10 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
         root.add(candle, book, cup); scene.add(root); gear.set(x.id, (g = { root, candle, book, cup, flame }));
       }
       g.root.visible = x.visible && ['candle', 'notebook', 'cup'].includes(x.holding ?? ''); if (!g.root.visible) continue;
-      g.root.position.set(x.hand[0], x.hand[1] + 0.05, x.hand[2]); g.root.rotation.y = x.heading; g.candle.visible = x.holding === 'candle'; g.book.visible = x.holding === 'notebook'; g.cup.visible = x.holding === 'cup';
+      const hand = points.at(x.id, between, x.hand); g.root.position.set(hand[0], hand[1] + 0.05, hand[2]); g.root.rotation.y = x.heading; g.candle.visible = x.holding === 'candle'; g.book.visible = x.holding === 'notebook'; g.cup.visible = x.holding === 'cup';
       if (!g.candle.visible) continue;
       const f = c.settings.motion === 'reduced' ? 1 : 0.88 + 0.12 * Math.sin(time * 11 + n) * Math.sin(time * 7.3); g.flame.scale.y = 2.3 * f;
-      if (n < candles.length) { const l = candles[n++]!; l.position.set(x.hand[0], x.hand[1] + 0.2, x.hand[2]); l.intensity = 1.7 * f * (0.5 + 0.5 * (1 - power)) * seen(x.hand); }
+      if (n < candles.length) { const l = candles[n++]!; l.position.set(hand[0], hand[1] + 0.2, hand[2]); l.intensity = 1.7 * f * (0.5 + 0.5 * (1 - power)) * seen(x.hand); }
     }
     for (; n < candles.length; n++) candles[n]!.intensity = 0;
   }
@@ -153,7 +155,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
   /** a slow glow on the thing the job needs, once the player has looked for it long enough */
   const hint = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){ u = uv*2.-1.; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 u; uniform float k; void main(){ float r = length(u); gl_FragColor = vec4(vec3(1.,.72,.3)*(smoothstep(1.,0.,r)*.35+smoothstep(.12,0.,abs(r-.72))*.8)*k, 1.); }' })); hint.renderOrder = 49; hint.visible = false; scene.add(hint);
   let hintK = 0;
-  function beacon(): void { const id = c.state.phase === 'play' ? job(c).highlight : null, it = id ? c.world.interactables.get(id) : null, u = (hint.material as THREE.ShaderMaterial).uniforms.k!; hintK += ((it ? 1 : 0) - hintK) * 0.06; if (it) hint.position.set(...it.gripPoint()); hint.visible = hintK > 0.02; u.value = hintK * (c.settings.motion === 'reduced' ? 0.5 : 0.42 + 0.22 * Math.sin(time * 3.2)); hint.quaternion.copy(camera.quaternion); hint.scale.setScalar(0.34); }
+  function beacon(): void { const id = c.state.phase === 'play' ? job(c).highlight : null, it = id ? c.world.interactables.get(id) : null, u = (hint.material as THREE.ShaderMaterial).uniforms.k!; hintK += ((it ? 1 : 0) - hintK) * 0.06; if (it) hint.position.set(...it.gripPoint()); hint.visible = hintK > 0.02; u.value = hintK * (c.settings.motion === 'reduced' ? 0.5 : 1.1 + 0.45 * Math.sin(time * 3.2)); hint.quaternion.copy(camera.quaternion); hint.scale.setScalar(0.34); }
   const aim2 = (cam: THREE.PerspectiveCamera, halfDiag: number) => { cam.fov = (2 * Math.atan(Math.tan(halfDiag) / Math.hypot(cam.aspect, 1)) * 180) / Math.PI; cam.updateProjectionMatrix(); };
 
   /** give everything in the scene the baked light; new things are found within a second */
@@ -175,22 +177,24 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
       c.state.camera = cam; fresh = true;
       if (ceiling(c.settings.quality) !== 'low') void sharpenShells((t) => renderer.initTexture(t), () => !dead).then(() => auto?.forgive());
     },
-    reset() { sparks.clear(); smoke.clear(); sparkT = shockT = 0; },
+    /** runs last in every fixed step */
+    fixed() { lens.step(cameraPose(c), activeMode(c)); points.step('head', c.hero.head()); points.step('chest', c.hero.chest().pos); const aim = (c.hero as HeroX).aimPoint?.(); if (aim) points.step('aim', aim); for (const x of c.npc.list() as NpcViewX[]) if (x.visible && x.hand) points.step(x.id, x.hand); },
+    reset() { lens.clear(); points.clear(); sparks.clear(); smoke.clear(); sparkT = shockT = 0; },
     frame(alpha: number, dt: number) {
-      if (lost) return; const step = Math.max(0, Math.min(dt, 0.1)); time += step;
+      if (lost) return; const step = Math.max(0, Math.min(dt, 0.1)); time += step; between = c.state.phase === 'paused' ? 1 : alpha;
       if (wanted !== c.settings.quality) { wanted = c.settings.quality; quality(); }
       if (auto && c.state.phase === 'play' && auto.add(dt)) setLevel(LADDER[auto.rung]!.tier); // before drawing: resizing clears the canvas
       for (const [id, m] of bound) if (c.sim.has(id)) c.sim.renderPose(id, alpha, m.position, m.quaternion);
       if (cast) try { cast.frame(alpha, step); } catch (e) { console.warn('render: cast.frame', e); cast = null; } else mannequins();
       try { props?.frameProps?.(c, step); } catch (e) { console.warn('render: props', e); if (props) props.frameProps = undefined; }
       batch.update(); testLamp();
-      const fly = (globalThis as any).__cam as { pos: Vec3; to: Vec3; fov: number } | undefined, p = fly ? flown(fly) : cameraPose(c), fish = p.fisheye > 0.5 ? LENS.bodycam.halfDiagonal : 0;
+      const fly = (globalThis as any).__cam as { pos: Vec3; to: Vec3; fov: number } | undefined, p = fly ? flown(fly) : lens.at(between, cameraPose(c), activeMode(c)), fish = p.fisheye > 0.5 ? LENS.bodycam.halfDiagonal : 0;
       R.set(...p.right); U.set(...p.up); F.set(...p.forward).negate(); q.setFromRotationMatrix(m4.makeBasis(R, U, F)); camera.position.set(...p.pos); camera.quaternion.copy(q); wide.position.copy(camera.position); wide.quaternion.copy(q);
       camera.updateMatrixWorld(); wide.updateMatrixWorld(); if (fish) { aim2(camera, INNER); aim2(wide, fish); } else { camera.fov = p.fov; camera.updateProjectionMatrix(); }
       const outside = p.pos[2] > ROOM.maxZ - 0.05; land.south.visible = !outside; for (const s of f16) if (s) s.bone.matrixWorld.multiplyScalar(outside ? 0 : 1);
       carried(); lights(step); lend(step); sparks.frame(step); smoke.light.value.copy(warm).multiplyScalar(0.05 + 0.32 * bulb).addScalar(0.03 + head.intensity * 0.012 + flash.intensity * 0.05); smoke.frame(step); beacon(); hands();
       // one shadow map a frame at most: the lamp that matters gets the turns
-      if (frames % 40 === 0) light(); const hp = c.hero.chest().pos; v.set(hp[0], hp[1] - 0.1, hp[2]).applyMatrix4(m4.copy(camera.matrixWorld).invert()); uLight.uHero.value.set(v.x, v.y, v.z, fish || v.z > -0.8 ? 0 : 1);
+      if (frames % 40 === 0) light(); const hp = points.at('chest', between, c.hero.chest().pos); v.set(hp[0], hp[1] - 0.1, hp[2]).applyMatrix4(m4.copy(camera.matrixWorld).invert()); uLight.uHero.value.set(v.x, v.y, v.z, fish || v.z > -0.8 ? 0 : 1);
       frames++; const l = power > 0.02 && (power > 0.5 ? frames % 2 === 0 : frames % 3 === 0); lamp.shadow.needsUpdate = fresh || l; head.shadow.needsUpdate = fresh || (!l && (power <= 0.5 || frames % 4 === 1)); fresh = false;
       renderer.info.reset(); const glossy = atLeast('high') && p.pos[1] > 0.1; uLight.uMirrorOn.value = glossy ? 1 : 0; if (glossy) { cast?.wide?.(true); const w = uLight.uHero.value.w; uLight.uHero.value.w = 0; mirror.draw(renderer, scene, camera); uLight.uHero.value.w = w; cast?.wide?.(false); }
       renderer.setRenderTarget(post.a); renderer.render(scene, camera);

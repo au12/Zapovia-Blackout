@@ -32,7 +32,7 @@ export function options(w: Town, m: Mind): Task[] {
 
   const y0 = w.toy?.id === 'switch-landing' ? w.toy : null;
   /* life goes on behind the door */
-  add({ id: 'home', mood: 'calm', score: full ? 32 : 10, max: rnd(12, 22) }, function* () {
+  add({ id: 'home', mood: 'calm', score: full ? 46.5 : 10, max: rnd(12, 22) }, function* () {
     if (!(yield* walkTo(w, m, w.home(m, 1.25), 0.2))) return false;
     for (;;) { b.stand(DOORS[f].yaw + rnd(-1.3, 1.3)); w.pose(m, m.candle ? 'candle' : pick(['none', 'fiddle', 'fold', 'none'] as const)); if (lvl >= 1 && m.grudge.hero > 12) w.bark(id, 'mutter', hot(m, 'hero') * 0.6, 22); yield* wait(rnd(3, 7), idle); }
   });
@@ -99,7 +99,7 @@ export function options(w: Town, m: Mind): Task[] {
 
   /* anger: at each other */
   for (const o of others) {
-    const g = m.grudge[o.id], base = m.p.dislikes[o.id] ?? 0; if (g < base + 18 || m.fear > 45 || !free(w, o) || dir.crisis?.id === 'sneak') continue;
+    const g = m.grudge[o.id], base = m.p.dislikes[o.id] ?? 0; if (g < base + 18 || m.fear > 45 || !free(w, o) || !dir.roomFor(id, o.id) || dir.crisis?.id === 'sneak') continue;
     const push = g > 78 && m.p.bold > 0.5 && dir.mayCrisis() && ready('shove:any');
     add({ id: `blame:${o.id}`, mood: g > 65 ? 'furious' : 'angry', score: 26 + (g - base) * 0.5, max: 38, about: o.id }, function* () {
       rest(`blame:${o.id}`, rnd(28, 40)); const stop = join(w, m, o, 39);
@@ -202,8 +202,8 @@ export function options(w: Town, m: Mind): Task[] {
 
   /* whispering: spreads grudges, never exactly right. They stop when he looks */
   { const fact = m.facts.filter((x) => x.culprit && Math.abs(x.sev) >= 3 && w.t - x.t < 80 && others.some((o) => !x.told.has(o.id) && o.id !== x.culprit)).pop();
-    const o = others.filter((x) => (!fact || (!fact.told.has(x.id) && x.id !== fact.culprit)) && free(w, x) && m.grudge[x.id] < (m.p.dislikes[x.id] ?? 0) + 30 && (fact || w.onLanding(x.body.pos))).sort((x, y) => b.far(x.body.pos) - b.far(y.body.pos))[0];
-    if (o && m.fear < 35 && (fact || (w.t > 30 && roam)) && dir.phase !== 'crisis') add({ id: 'gossip', mood: 'curious', score: (fact ? 21 : 13) + m.p.nosy * 12, max: 34, about: o.id }, function* () {
+    const o = others.filter((x) => (!fact || (!fact.told.has(x.id) && x.id !== fact.culprit)) && free(w, x) && m.grudge[x.id] < (m.p.dislikes[x.id] ?? 0) + 30 && x.grudge[id] < (x.p.dislikes[id] ?? 0) + 18 && (fact || w.onLanding(x.body.pos))).sort((x, y) => b.far(x.body.pos) - b.far(y.body.pos))[0];
+    if (o && m.fear < 35 && dir.roomFor(id, o.id) && (fact || (w.t > 30 && roam)) && dir.phase !== 'crisis') add({ id: 'gossip', mood: 'curious', score: (fact ? 21 : 13) + m.p.nosy * 12, max: 34, about: o.id }, function* () {
       rest('gossip', rnd(34, 50)); o.cool.set('gossip', w.t + 25); const stop = join(w, m, o, 38);
       try {
         w.pair(m, o, 0.78, w.inside(o, o.body.pos) ? w.stoop(o) : o.body.pos); w.pose(m, hands()); if (!(yield* walkBoth(w, m, o))) return false; w.tell(id, 'gossip', fact?.culprit ?? 'hero');
@@ -263,7 +263,7 @@ export function options(w: Town, m: Mind): Task[] {
   /* Olga and her phone */
   if (id === 'olga') {
     const phone = hasPhone(w, m), show = hero.fallen || w.t - w.lastFall < 3 || others.some((o) => o.body.mode === 'down');
-    if (phone && w.battery > 0.5 && lvl < 4 && (show || (lvl >= 2 && m.nosy > 30)) && w.onLanding(hp) && (roam || show)) add({ id: 'film', mood: 'curious', score: show ? 40 : 23, max: 18, about: 'hero' }, function* () {
+    if (phone && w.battery > 0.5 && lvl < 4 && (show || (lvl >= 2 && m.nosy > 30)) && w.onLanding(hp) && roam) add({ id: 'film', mood: 'curious', score: show ? 40 : 23, max: 18, about: 'hero' }, function* () {
       rest('film', 26); const who: ActorId = others.find((o) => o.body.mode === 'down')?.id ?? 'hero'; const at = w.spot(m, near(w, m, w.where(who), 1.9), 1.7); if (!(yield* walkTo(w, m, at, 0.25, undefined, 10, () => who))) return false;
       face(m, w.where(who)); w.pose(m, 'film'); yield* wait(0.5, () => { m.look = who; }); w.bark(id, 'film', 0); w.tell(id, 'film', who); m.joy = 3;
       yield* wait(6, () => { m.look = who; if (Math.abs(wrap(b.yaw(w.where(who)) - b.heading)) > 0.5) face(m, w.where(who)); w.drain(DT); m.nosy = Math.max(0, m.nosy - DT * 6); return !hasPhone(w, m) || w.battery <= 0; }); if (!hasPhone(w, m) || w.battery <= 0) w.bark(id, 'phonecut', 0.4, 5);

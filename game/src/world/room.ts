@@ -5,7 +5,7 @@ import { DOORS, FURNITURE, ROOM, STAIRS, STEPS, VESTIBULE } from '../layout';
 const T = 0.06; // half wall thickness
 export function buildRoom(sim: Sim): Record<string, BodyId> {
   const out: Record<string, BodyId> = {}, R = ROOM, H = R.height / 2;
-  const box = (tag: string, min: Vec3, max: Vec3, friction = 0.8): BodyId => sim.addStatic({ shape: { box: [(max[0] - min[0]) / 2, (max[1] - min[1]) / 2, (max[2] - min[2]) / 2] }, pos: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], tag, friction });
+  const box = (tag: string, min: Vec3, max: Vec3, friction = 0.8): BodyId => sim.addStatic({ shape: { box: [(max[0] - min[0]) / 2, (max[1] - min[1]) / 2, (max[2] - min[2]) / 2] }, pos: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2], tag, friction: /^(wall|gate|door)/.test(tag) ? 0.12 : friction });
   box('floor', [-11, -0.3, -11], [11, 0, STEPS.z], 0.9); // wider than the walls: nobody ever falls out of the world
   box('ceiling', [R.minX - 2.4, R.height, R.minZ - 2.3], [R.maxX + 0.4, R.height + 0.2, R.maxZ + 0.2]);
 

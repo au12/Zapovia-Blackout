@@ -68,7 +68,7 @@ export const SOUNDS = {
     s.puff(out, t + roll, 'lowpass', 900 * k, 0.7, 0.55 * g, 0.004, 0.05); s.puff(out, t + roll, 'bandpass', 3100, 0.8, 0.13 * g, 0.012, 0.07); s.puff(out, t + 0.09, 'bandpass', 1500, 0.5, 0.05, 0.04, 0.09); return 0.24;
   },
   /** neighbors: 0 slippers, 1 boots */
-  shuffle(s, out, t, p) { const boots = p.which === 1, g = p.power ?? 0.5; if (boots) { boom(s, out, t, 130, 0.7 * g, 0.08); s.puff(out, t, 'bandpass', 950, 0.7, 0.8 * g, 0.001, 0.03); s.ring(out, t + 0.03, 0.06, [[3300, 0.4, 0.06]]); return 0.16; } s.puff(out, t, 'bandpass', 1700, 0.5, 0.22 * g, 0.03, 0.08); s.puff(out, t + 0.07, 'lowpass', 520, 0.7, 0.4 * g, 0.004, 0.05); return 0.18; },
+  shuffle(s, out, t, p) { const boots = p.which === 1, g = p.power ?? 0.5; if (boots) { boom(s, out, t, 130, 0.7 * g, 0.08); s.puff(out, t, 'bandpass', 950, 0.7, 0.8 * g, 0.001, 0.03); s.ring(out, t + 0.03, 0.06, [[3300, 0.4, 0.06]]); return 0.16; } s.puff(out, t, 'bandpass', 1700, 0.5, 0.45 * g, 0.03, 0.08); s.puff(out, t + 0.07, 'lowpass', 520, 0.7, 1.1 * g, 0.004, 0.05); return 0.18; },
   cloth(s, out, t, p) { const g = p.power ?? 0.5; s.puff(out, t, 'bandpass', s.vary(2100, 0.2), 0.5, 0.2 * g, 0.05, 0.12); s.puff(out, t + 0.08, 'bandpass', 1300, 0.6, 0.13 * g, 0.03, 0.09); return 0.25; },
   fall(s, out, t, p) {
     const g = 0.7 + 0.3 * (p.power ?? 0.5); boom(s, out, t, 98, 1.1 * g, 0.3); s.puff(out, t, 'lowpass', 430, 0.7, 1.1 * g, 0.003, 0.15); s.puff(out, t, 'bandpass', 1900, 0.5, 0.25 * g, 0.01, 0.16);
@@ -158,7 +158,7 @@ export function room(s: Synth, out: AudioNode): Loop {
 export function drone(s: Synth, out: AudioNode): Loop & { mood(x: number, t: number): void } {
   const level = s.gain(out, 0), lp = s.filter(level, 'lowpass', 140, 1.5), all: OscillatorNode[] = [];
   for (const [f, g] of [[55, 0.5], [55.7, 0.5], [82.6, 0.3], [110.4, 0.22], [116.5, 0.1]] as const) { const o = s.ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(s.gain(lp, g)); o.start(); all.push(o); }
-  return { level, mood: (x, t) => { level.gain.setTargetAtTime(0.16 * x * x, t, 0.9); lp.frequency.setTargetAtTime(130 + 520 * x * x, t, 1.2); }, stop: () => { all.forEach((o) => o.stop()); level.disconnect(); } };
+  return { level, mood: (x, t) => { level.gain.setTargetAtTime(0.055 * x * x, t, 0.9); lp.frequency.setTargetAtTime(130 + 520 * x * x, t, 1.2); }, stop: () => { all.forEach((o) => o.stop()); level.disconnect(); } };
 }
 /** floor polisher: motor, brush, and a wobble */
 export function motor(s: Synth, out: AudioNode): Loop {

@@ -33,7 +33,9 @@ export class Director {
   get tension(): number { const p = this.phase; return Math.min(1, (p === 'crisis' ? 0.65 : p === 'build' ? 0.3 : 0.08) + this.w.level * 0.07); }
 
   /** how many may stand about on the landing */
-  get places(): number { return this.w.dark.size > 1 ? 3 : this.phase === 'calm' ? 1 : 2; }
+  get places(): number { const p = this.phase; return p === 'crisis' ? 3 : p === 'calm' ? 1 : 2; }
+  /** two of them want a scene: is there room for both on top of whoever is out already? */
+  roomFor(...ids: Neighbor[]): boolean { return this.w.minds.filter((m) => !ids.includes(m.id) && this.w.isOut(m)).length + ids.length <= Math.max(2, this.places); }
   mayStandAbout(id: Neighbor): boolean { return this.w.minds.filter((m) => m.id !== id && this.w.isOut(m)).length < this.places; }
   /** too many out: whoever has been out longest has had her fill */
   overstayed(id: Neighbor): boolean { const me = this.w.mind(id)!; return this.w.minds.filter((m) => m !== me && this.w.isOut(m) && (m.outAt > me.outAt || (m.outAt === me.outAt && m.id > id))).length >= this.places; }
@@ -50,7 +52,7 @@ export class Director {
   step(): void {
     const w = this.w, dark = w.dark.size > 1;
     if (dark && !this.crisis && w.t - w.darkAt < 0.5) this.beginCrisis('blackout');
-    if (this.crisis?.id === 'blackout' && (!dark || w.t - this.crisis.since > 14)) this.endCrisis('blackout');
+    if (this.crisis?.id === 'blackout' && (!dark || w.t - this.crisis.since > 24)) this.endCrisis('blackout');
     const p = this.phase; if (this.history.at(-1)?.phase !== p) this.history.push({ t: w.t, phase: p });
   }
 }

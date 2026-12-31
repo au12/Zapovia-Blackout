@@ -121,7 +121,7 @@ export async function createGame(o: GameOptions = {}): Promise<Game> {
   const game: Game = {
     ctx, bus, actions, modules: initOrder, stubbed, errors, fps, step,
     frame(dt) {
-      const alpha = stepper.advance(dt);
+      const t = stepper.advance(dt), alpha = ctx.state.phase === 'paused' ? 1 : t; // paused: stand on the last step, no trembling
       try { (sim as Sim & { sample?(a: number): void }).sample?.(alpha); } catch (e) { fail('sim.sample', e); }
       for (const m of drawn) guard(m, 'frame', () => m.frame?.(alpha, dt));
     },

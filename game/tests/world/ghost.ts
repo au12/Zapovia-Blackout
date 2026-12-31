@@ -48,7 +48,7 @@ async function make(opts: { seed?: number } = {}) {
     at: (id: string): Vec3 => world.interactables.get(id)!.gripPoint(),
     /** carry something to a target, a hand's width off */
     bring(s: Side, id: string, to: string, off: Vec3 = [0, 0, 0.05]) { r.grab(s, id); const t = r.at(to); r.move(s, [t[0] + off[0], t[1] + off[1], t[2] + 0.25]); r.move(s, [t[0] + off[0], t[1] + off[1], t[2] + off[2]]); r.run(0.9); },
-    lever(id: string, on: boolean) { r.grab('L', id); const p = r.at(id); r.move('L', [p[0], p[1] + (on ? 0.14 : -0.14), p[2]], 0.4); r.run(0.3); drop('L'); r.run(0.3); },
+    lever(id: string, on: boolean) { for (let i = 0; i < 120 && !world.interactables.get(id)?.verbs.includes('grab'); i++) r.run(1 / 60); /* a lever just thrown rests 1.5 s */ r.grab('L', id); const p = r.at(id); r.move('L', [p[0], p[1] + (on ? 0.14 : -0.14), p[2]], 0.4); r.run(0.3); drop('L'); r.run(0.3); },
     main() { r.drink(2); r.open('cover-main'); r.lever('lever-main', false); r.lever('lever-main', true); },
   };
   return r;

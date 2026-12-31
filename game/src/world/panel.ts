@@ -14,13 +14,14 @@ export const P = {
   /** a wire end this close to a stud touches it */ touch: 0.13,
   /** and this far away it has come off */ away: 0.2,
   /** seconds of touch before it clamps */ clamp: 0.5,
+  /** seconds a thrown lever cannot be gripped again: after down, and after up unless the pointer left it */ rest: 1.5, restOn: 3, left: 0.4,
   tapeReach: 0.17, tapeTime: 1.5, probe: 0.11, testLamp: 6613,
 };
 const FACE = PANEL.pos[2] + PANEL.depth, WALL = PANEL.pos[2];
 const FLAT_STUDS = ['stud-l11', 'stud-l12', 'stud-l13', 'stud-n11', 'stud-n12', 'stud-n13', 'stud-pe'], MAIN_STUDS = ['stud-n0'];
 
 interface Cover { section: Section; handle: string; label: string; body: BodyId; hinge: number; lock: number; open: boolean; angle: number; grip: Vec3; home: Vec3; /** a fixed knob to take hold of: the palm stops on it instead of going through the thin leaf */ knob: BodyId | null }
-interface Lever { id: string; sw: SwitchId; body: BodyId; hinge: number; target: number; label: string; since: number }
+interface Lever { id: string; sw: SwitchId; body: BodyId; hinge: number; target: number; label: string; since: number; /** seconds the pointer has been off it since the throw */ off: number; /** cannot be gripped */ rest: boolean }
 /** a wire end, the lamp's clip or a plug: goes on a target and stays */
 interface End { id: string; label: string; body: BodyId; home: Vec3; rest: Vec3 | null; anchor: Vec3 | null; length: number; targets: string[]; at: string | null; clamped: boolean; first: string | null; lock: number; rope: number; t: number; barred: string | null; quiet: 'L' | 'R' | null; quietT: number; color: number }
 export interface Wedge { id: string; body: BodyId; studs: string[]; lock: number; volts: number }
@@ -31,7 +32,7 @@ export class Panel {
   /** 0..~3, how bright the test lamp is */
   glow = 0; probe: string | null = null;
   /** just opened: the hand that opened the cover must not close on what is behind it */
-  private fresh = 0; private shell: BodyId[] = [];
+  private fresh = 0; private free = false;
   private tapeT = 0; private tapeAt: string | null = null; private cables: [Cable, () => Vec3, () => Vec3][] = []; private bridged = new Map<string, string>(); private studBody: BodyId; private holdT = new Map<string, number>(); private burst = new Map<string, number>();
 
   constructor(private readonly k: Kit, private readonly prop: (id: string) => { body: BodyId; def: PropDef } | undefined) {
@@ -45,11 +46,6 @@ export class Panel {
     this.cover('main', 'cover-main', '400 V cover', [0.53, PANEL.pos[1], FACE - 0.012], [0.135, 0.42, 0.006], -1, 2.7);
     for (const a of this.covers) for (const b of this.covers) if (a !== b) sim.collide(a.body, b.body, false);
     for (const [id, p] of Object.entries(LEVERS)) this.lever(id, p);
-    // the box itself: without sides and a bottom his arm slides in behind the door and stays there
-    const deep = (FACE - 0.006 - WALL) / 2, mid = WALL + deep;
-    for (const x of [-1, 1]) this.shell.push(sim.addStatic({ shape: { box: [0.01, h, deep] }, pos: [x * (w + 0.012), PANEL.pos[1], mid], tag: 'panel' }));
-    this.shell.push(sim.addStatic({ shape: { box: [w + 0.02, 0.006, deep] }, pos: [0, PANEL.pos[1] - h - 0.006, mid], tag: 'panel' }));
-    for (const b of this.shell) { for (const c of this.covers) sim.collide(c.body, b, false); for (const l of this.levers.values()) sim.collide(l.body, b, false); }
     const y = PANEL.pos[1] - h + 0.02, wire = (id: string, x: number, rest: Vec3, length: number, at: string | null, color: number) => this.end({ id, label: id === 'wire-n0' ? 'Main neutral' : `Neutral, flat ${id.slice(-2)}`, home: rest, rest, anchor: [x, y, WALL + 0.06], length, targets: [...FLAT_STUDS, ...MAIN_STUDS, 'stud-pipe'], first: at, color });
     wire('wire-n11', -0.42, [-0.29, 1.15, -2.175], 0.8, 'stud-n11', 0x2f5fa8); wire('wire-n12', -0.03, [-0.03, 1.09, -2.175], 1.15, null, 0x4f8fe0); wire('wire-n13', 0.1, [0.21, 1.12, -2.175], 0.8, 'stud-n13', 0x2f5fa8); wire('wire-n0', 0.4, [0.5, 1.0, -2.175], 0.8, 'stud-n0', 0x23406e);
     this.end({ id: 'lamp-clip', label: 'Test lamp clip', home: [STUDS['stud-pe']![0], 1.0, -2.175], rest: null, anchor: null, length: 4.5, targets: [...FLAT_STUDS, ...MAIN_STUDS, 'stud-pipe'], first: 'stud-pe', color: 0x202020 });
@@ -69,14 +65,14 @@ export class Panel {
   }
   private cover(section: Section, handle: string, label: string, hingeAt: Vec3, half: Vec3, dir: 1 | -1, angle: number): void {
     const { sim } = this.k, home: Vec3 = [hingeAt[0] + dir * half[0], hingeAt[1], hingeAt[2]];
-    const body = sim.addDynamic({ shape: { box: half }, pos: home, mass: 2, tag: 'panel-door' });
+    const body = sim.addDynamic({ shape: { box: half }, pos: home, mass: 2, friction: 0.05, tag: 'panel-door' });
     const c: Cover = { section, handle, label, body, hinge: sim.hinge(body, null, hingeAt, [0, 1, 0], angle < 0 ? [angle - 0.05, 0.02] : [-0.02, angle + 0.05], 0.4), lock: 0, open: false, angle, home, knob: null, grip: [section === 'door' ? 0.22 : dir * (half[0] - 0.06), section === 'main' ? 0 : -0.08, half[2]] };
     this.covers.push(c); this.k.bind(body, () => shapeMesh(handle, { box: half }, section === 'door' ? 0x6f6a58 : 0x8a8672, true));
   }
   private lever(id: string, p: Vec3): void {
     const { sim } = this.k, main = id === 'lever-main', len = main ? 0.06 : 0.045, half: Vec3 = [main ? 0.045 : 0.03, main ? 0.02 : 0.014, len];
     const body = sim.addDynamic({ shape: { box: half }, pos: [p[0], p[1], p[2] + len], mass: 0.4, tag: 'lever' });
-    const l: Lever = { id, sw: main ? 'main' : (id.slice(8) as SwitchId), body, hinge: sim.hinge(body, null, p, [-1, 0, 0], [-0.75, 0.75], 0.02), target: UP, since: 9, label: main ? 'Main switch' : `Breaker, flat ${id.slice(-2)}` };
+    const l: Lever = { id, sw: main ? 'main' : (id.slice(8) as SwitchId), body, hinge: sim.hinge(body, null, p, [-1, 0, 0], [-0.75, 0.75], 0.02), target: UP, since: 9, off: 9, rest: false, label: main ? 'Main switch' : `Breaker, flat ${id.slice(-2)}` };
     this.levers.set(id, l); for (const c of this.covers) sim.collide(body, c.body, false);
     this.k.bind(body, () => shapeMesh(id, { box: half }, main ? 0xa62b1f : 0x1d1d1f));
   }
@@ -86,7 +82,6 @@ export class Panel {
     const e: End = { ...o, body, at: null, clamped: false, lock: 0, rope: 0, t: 0, barred: null, quiet: null, quietT: 0 };
     for (const c of this.covers) sim.collide(body, c.body, false);
     for (const l of this.levers.values()) sim.collide(body, l.body, false);
-    for (const b of this.shell) sim.collide(body, b, false);
     for (const x of this.ends.values()) sim.collide(body, x.body, false);
     this.ends.set(o.id, e); this.k.bind(body, () => shapeMesh(o.id, shape, o.color));
     const here = () => sim.pos(body);
@@ -115,7 +110,7 @@ export class Panel {
       sim.hingeMotor(c.hinge, 0, 0, 0, 0); sim.setPose(c.body, c.home, [0, 0, 0, 1]); sim.setVel(c.body, [0, 0, 0]);
       c.lock = sim.fixedJoint(c.body, null, c.home); c.open = false; this.dropKnob(c);
     }
-    for (const l of this.levers.values()) { this.k.drop(l.id); l.target = 9; l.since = 9; }
+    for (const l of this.levers.values()) { this.k.drop(l.id); l.target = 9; l.since = l.off = 9; l.rest = false; }
     for (const id of [...FLAT_STUDS, ...MAIN_STUDS]) { this.k.items.delete(id); this.shown.delete(id); }
     for (const e of this.ends.values()) {
       this.k.drop(e.id); if (e.lock) sim.breakJoint(e.lock); if (e.rope) sim.breakJoint(e.rope);
@@ -148,7 +143,11 @@ export class Panel {
     if (c.section === 'door') { this.offerCover('flats'); this.offerCover('main'); }
     else {
       for (const id of c.section === 'flats' ? FLAT_STUDS : MAIN_STUDS) this.show(id);
-      for (const l of this.levers.values()) if ((l.sw === 'main') === (c.section === 'main')) this.k.add({ id: l.id, label: l.label, body: l.body, verbs: ['grab'], catchRadius: 0.12, gripPoint: () => this.k.at(l.body, [0, 0, l.sw === 'main' ? 0.05 : 0.035]) });
+      for (const l of this.levers.values()) if ((l.sw === 'main') === (c.section === 'main')) {
+        const it = this.k.add({ id: l.id, label: l.label, body: l.body, verbs: ['grab'], catchRadius: 0.12, gripPoint: () => this.k.at(l.body, [0, 0, l.sw === 'main' ? 0.05 : 0.035]) });
+        // his hand opens by itself after a throw: a second tap, meant as letting go, must not throw it back
+        Object.defineProperty(it, 'verbs', { get: () => (l.rest && !this.k.held.has(l.id) ? ['use'] : ['grab']) });
+      }
       for (const e of this.ends.values()) if (e.id === 'wire-n0' ? c.section === 'main' : c.section === 'flats' && !e.id.startsWith('plug')) this.item(e);
     }
     this.fresh = 1.3; this.k.c.bus.emit('section:open', { section: c.section });
@@ -212,7 +211,10 @@ export class Panel {
     const { k } = this, { sim, circuit } = k;
     for (const l of this.levers.values()) {
       const s = circuit.switchState(l.sw), a = sim.hingeAngle(l.hinge);
-      l.since += dt; // one throw at a time: a shaking hand must not chatter the contacts
+      l.since += dt; if (l.off < P.left) l.off = (k.c.hero as Partial<HeroX>).hover?.()?.id === l.id ? 0 : l.off + dt;
+      // a tap on a resting lever leaves the hand reaching for a while: it stays locked until that hand is down again
+      if (l.rest && !this.due(l) && !k.pressing('L') && !k.pressing('R')) l.rest = false;
+      // one throw at a time: a shaking hand must not chatter the contacts
       if (k.byHero(l.id) && l.since > 0.8) {
         if (s === 'on' && a < -0.1) this.flip(l, false); else if (s === 'tripped' && a < -0.3) this.flip(l, false); else if (s === 'off' && a > 0.1) this.flip(l, true);
       }
@@ -220,7 +222,8 @@ export class Panel {
       if (t !== l.target) { l.target = t; sim.hingeMotor(l.hinge, t, l.sw === 'main' ? 5 : 3, 0.12, l.sw === 'main' ? 2.2 : 1.4); sim.wake(l.body); }
     }
   }
-  private flip(l: Lever, on: boolean): void { l.since = 0; this.k.circuit.setSwitch(l.sw, on); if (l.sw === 'main') this.k.c.bus.emit('spark', { pos: [...LEVERS[l.id]!], power: 0.3 }); }
+  private due(l: Lever): boolean { return l.since < P.rest || (this.k.circuit.switchState(l.sw) === 'on' && l.since < P.restOn && l.off < P.left); }
+  private flip(l: Lever, on: boolean): void { l.since = l.off = 0; l.rest = true; this.k.circuit.setSwitch(l.sw, on); if (l.sw === 'main') this.k.c.bus.emit('spark', { pos: [...LEVERS[l.id]!], power: 0.3 }); }
   leverAngle(id: string): number { const l = this.levers.get(id); return l ? this.k.sim.hingeAngle(l.hinge) : 0; }
 
   /* ---- anything that conducts ---- */
@@ -296,6 +299,11 @@ export class Panel {
   }
   get tapeProgress(): number { return this.tapeT / P.tapeTime; }
 
-  step(dt: number): void { this.fresh = Math.max(0, this.fresh - dt); this.stepEnds(dt); this.stepLevers(dt); this.stepTape(dt); this.stepLamp(); }
+  /** his trailing arm must not hook the edge of the closed door as he walks along it; his body still leans on it */
+  private freeArms(): void {
+    const b = (this.k.c.hero as Partial<HeroX>).body; if (this.free || !b) return; this.free = true;
+    for (const c of this.covers) for (const n of ['clavicle', 'upperarm', 'forearm', 'hand']) for (const e of ['_l', '_r']) this.k.sim.collide(c.body, b.part(n + e), false);
+  }
+  step(dt: number): void { this.freeArms(); this.fresh = Math.max(0, this.fresh - dt); this.stepEnds(dt); this.stepLevers(dt); this.stepTape(dt); this.stepLamp(); }
   frame(): void { for (const [c, a, b] of this.cables) c.update(a(), b()); }
 }

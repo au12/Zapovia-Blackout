@@ -48,6 +48,8 @@ export interface SimX extends Sim {
   hingeMotor(joint: number, angle: number, stiffness: number, damping: number, maxTorque: number): void;
   jointAlive(joint: number): boolean;
   onJointBreak(cb: (joint: number) => void): () => void;
+  /** true: animated arms of neighbors pass through the hero (while he is down) */
+  handsOff(on: boolean): void;
   /** switch collision between two bodies of the hero's group (props and hero parts) */
   collide(a: BodyId, b: BodyId, on: boolean): void;
   force(id: BodyId, f: Vec3, at?: Vec3): void;
@@ -79,6 +81,21 @@ export async function createSim(o: SimOptions = {}): Promise<SimX> {
   const names = new Map<any, string>([[hero.core, 'hero']]);
   const contactCbs = new Set<(c: Contact) => void>(), breakCbs = new Set<(j: number) => void>(), rescueCbs = new Set<(b: BodyId) => void>();
   let nextJoint = 1, disposed = false, rescued = 0, stepMs = 0;
+
+  // An animated neighbor's arm is as strong as a crane to the solver: helping hands under a fallen man carried him to the
+  // ceiling. While he is down such arms pass through him; the pull of the helper is a force, not a contact.
+  const heroParts = new Set<number>(hero.core.bodies as Int32Array), arms = new Map<number, boolean>(), J = backend.J;
+  let handsOff = false;
+  const isArm = (id: number): boolean => { let a = arms.get(id); if (a === undefined) { const w = world.partOf(id); arms.set(id, a = !!w && /^(hand|forearm|upperarm)/.test(w.character.rig.partNames[w.part])); } return a; };
+  backend.ensureListener();
+  const validate = backend.listener.OnContactValidate;
+  backend.listener.OnContactValidate = (p1: number, p2: number, o3: number, r4: number): number => {
+    if (handsOff) {
+      const a = backend.ptrToHandle.get(p1), b = backend.ptrToHandle.get(p2);
+      if (a !== undefined && b !== undefined && heroParts.has(a) !== heroParts.has(b)) { const o5 = heroParts.has(a) ? b : a; if (backend.bodies[o5].motion === 'kinematic' && isArm(o5)) return J.ValidateResult_RejectAllContactsForThisBodyPair; }
+    }
+    return validate(p1, p2, o3, r4);
+  };
 
   // moving bodies are read once per step into flat arrays
   let ids = new Int32Array(0), prev = new Float32Array(0), curr = new Float32Array(0), moving: Rec[] = [], dirty = false;
@@ -208,13 +225,19 @@ export async function createSim(o: SimOptions = {}): Promise<SimX> {
   };
 
   const invMass = (id: BodyId): number => { const m = sim.mass(id); return m > 0 ? 1 / m : 0; };
+  /** a gap after the step is either a hit that already sprang back, or two things that have not met yet and still close at full speed */
+  const bounced = (i: number, v: number): boolean => {
+    const c = backend.contacts, k = i * 9, a = velOf(c.bodyA[i]!), b = velOf(c.bodyB[i]!);
+    return Math.abs((a[0] - b[0]) * c.data[k + 3]! + (a[1] - b[1]) * c.data[k + 4]! + (a[2] - b[2]) * c.data[k + 5]!) < v * 0.85;
+  };
+  const velOf = (id: BodyId): Vec3 => { if (recs.get(id)?.motion === 'static') return [0, 0, 0]; const s = state(id); return [s[7]!, s[8]!, s[9]!]; };
   const emitContacts = (): void => {
     if (!contactCbs.size) return;
     // Jolt's WASM build reports no solved contact impulses (always 0), so: closing speed x reduced mass of the pair
     const c = backend.contacts, best = new Map<number, { i: number; j: number }>();
     for (let i = 0; i < c.count; i++) {
       const v = c.closingSpeed[i]!;
-      if (v < HIT_SPEED || c.separation[i]! > 0.004) continue;
+      if (v < HIT_SPEED || c.separation[i]! > 0.004 && !bounced(i, v)) continue;
       const A = c.bodyA[i]!, B = c.bodyB[i]!, ia = invMass(A), ib = invMass(B);
       if (ia + ib === 0) continue;
       const j = v / (ia + ib), key = A * 4096 + B, e = best.get(key);
@@ -323,6 +346,7 @@ export async function createSim(o: SimOptions = {}): Promise<SimX> {
     breakJoint: (id) => dropJoint(id, true),
     jointAlive: (id) => joints.has(id),
     jointForce,
+    handsOff(on) { handsOff = on; },
     raycast(from, dir, max, ignoreTags = []) {
       const l = Math.hypot(...dir);
       if (!(l > 0) || !finite(from, 0, 3)) return null;

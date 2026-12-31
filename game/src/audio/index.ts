@@ -4,8 +4,9 @@ import { DOORS, PANEL, ROOM } from '../layout';
 import { cameraPose } from '../core/lens';
 import type { WorldX } from '../world/index';
 import { bored } from '../comedy/bored';
+import { poolFor } from '../story/lines';
 import type { NpcX } from '../npc/index';
-import { Band, STATIONS, TITLE } from './score';
+import { Band, STATIONS, CUE } from './score';
 import { type Loop, type Material, type Params, SOUNDS, type SoundName, Synth, drone, hum, master, motor, room, siren, stairwell } from './synth';
 import { type Clip, type Tone, type Voice, decodeVoices, fetchVoices, hush, pick, ready, speaking, start, talkLevel } from './voices';
 export { talkLevel };
@@ -21,13 +22,13 @@ const STUFF: Record<string, Material> = { pan: 'metal', fork: 'metal', colander:
 const LIVELY: Record<Material, number> = { metal: 4, glass: 3, china: 3, wood: 2, soft: 1 };
 interface Playing { out: GainNode; pan: PannerNode | null; end: number; prio: number; full: number; who?: string }
 type Bus = 'voices' | 'sounds' | 'music';
-interface Rig { ac: AudioContext; s: Synth; m: ReturnType<typeof master>; bus: Record<Bus, GainNode>; echo: GainNode; live: Playing[]; hums: Map<FlatId, Loop>; siren: Loop; band: Band; radio: Band; radioPan: PannerNode; motor: Loop; motorPan: PannerNode; room: Loop; drone: ReturnType<typeof drone> }
+interface Rig { ac: AudioContext; s: Synth; m: ReturnType<typeof master>; bus: Record<Bus, GainNode>; echo: GainNode; live: Playing[]; hums: Map<FlatId, Loop>; siren: Loop; cue: GainNode; radio: Band; radioPan: PannerNode; motor: Loop; motorPan: PannerNode; room: Loop; drone: ReturnType<typeof drone> }
 /** what a trigger sounds like when the anger number alone would mislead */
 const PLEAD = new Set(['giveback', 'broke', 'candle', 'blackout', 'helpup', 'doorstuck', 'letgo', 'shield', 'comfort', 'letter', 'phonecut']), LOW = new Set(['mutter', 'whisper', 'whisperback', 'gossip', 'gossipback', 'sneak', 'sulk', 'phoning', 'notes', 'peek', 'bye']), YELL = new Set(['down', 'hit', 'flee', 'doshove', 'phonetaken']);
-const LEVEL: Record<Tone, number> = { calm: 0.72, plead: 0.85, angry: 0.95, scream: 1.15, s0: 0.75, s1: 0.8, s2: 0.8, s3: 0.8, fx: 0.85 }, FAR = ['pipes', 'flush', 'dog', 'lift', 'doorShut', 'tv', 'pipes', 'dog'] as const;
+const LEVEL: Record<Tone, number> = { calm: 1.02, plead: 0.9, angry: 0.95, scream: 1.15, s0: 1.05, s1: 0.9, s2: 0.9, s3: 1.05, fx: 0.85 }, FAR = ['pipes', 'flush', 'dog', 'lift', 'doorShut', 'tv', 'pipes', 'dog'] as const;
 
 export function createAudio(): Module {
-  let c: Ctx, r: Rig | null = null, police: Events['police']['state'] | '' = '', ringAt = 0, comingAt = 0, heat = 0, polish = false, farAt = 0, tick: ReturnType<typeof setInterval> | undefined, sleep: ReturnType<typeof setTimeout> | undefined;
+  let c: Ctx, r: Rig | null = null, police: Events['police']['state'] | '' = '', ringAt = 0, comingAt = 0, heat = 0, polish = false, farAt = 0, tick: ReturnType<typeof setInterval> | undefined, cueBuf: AudioBuffer | null = null, cueFile: Promise<ArrayBuffer | null> | null = null, cueSrc: AudioBufferSourceNode | null = null, sleep: ReturnType<typeof setTimeout> | undefined;
   const off: (() => void)[] = [], doors = new Map<FlatId, boolean>(), barks = new Map<string, { anger: number; pos: Vec3; at: number; trigger: string }>(), walk = new Map<NpcId, { p: Vec3; gone: number; foot: number }>(), quiet = new Map<string, number>();
   const paused = () => c.state.phase === 'paused' || c.state.phase === 'loading';
   const doorAt = (f: FlatId, y = 1.4): Vec3 => [DOORS[f].pos[0], y, DOORS[f].pos[2]];
@@ -51,7 +52,7 @@ export function createAudio(): Module {
     const { ac, s, live } = r, t = ac.currentTime + 0.004 + (o.delay ?? 0), loud = LEVEL[clip.m] * (o.gain ?? 1), who = `say-${w}`;
     if (!o.delay) { for (const x of live) if (x.who === who && x.prio >= 0) cut(x); hush(w, ac.currentTime); }
     const others = speaking(ac.currentTime).filter((x) => x.who !== w); let duck = 1;
-    if (others.length && !o.from) { if (loud >= 0.9) { for (const x of live) if (x.who?.startsWith('say-') && x.who !== who && x.prio >= 0) x.out.gain.setTargetAtTime(x.full * 0.4, t, 0.07); } else duck = others.length > 1 ? 0.35 : 0.5; }
+    if (others.length && !o.from) { if ((clip.m === 'angry' || clip.m === 'scream')) { for (const x of live) if (x.who?.startsWith('say-') && x.who !== who && x.prio >= 0) x.out.gain.setTargetAtTime(x.full * 0.4, t, 0.07); } else duck = others.length > 1 ? 0.35 : 0.5; }
     const dest = o.from ?? r.bus.voices, pan = pos && !o.from ? panner(ac, dest, pos) : null, full = loud * duck, out = s.gain(pan ?? dest, full), into = o.muffled ? s.filter(out, 'lowpass', 620, 0.8) : out;
     const d = start(ac, into, w, clip, t, o.bend); live.push({ out, pan, prio: o.prio ?? 8, who, full, end: t + d + 0.1 }); return d + (o.delay ?? 0);
   }
@@ -66,17 +67,20 @@ export function createAudio(): Module {
       const bus = { voices: s.gain(m.input), sounds: s.gain(m.input), music: s.gain(m.input) }, conv = ac.createConvolver(), echo = s.gain(conv, 0.3); conv.buffer = stairwell(ac); conv.connect(s.gain(m.input, 0.8)); bus.voices.connect(echo); bus.sounds.connect(s.gain(echo, 0.55));
       const radioPan = panner(ac, bus.music, doorAt('f12')), far = panner(ac, bus.sounds, [1.9, -3, 9]), motorPan = panner(ac, bus.sounds, [0, 0.3, 0]); far.rolloffFactor = 0;
       const box = s.filter(s.filter(s.gain(radioPan, 1.5), 'lowpass', 3000), 'highpass', 280);
-      r = { ac, s, m, bus, echo, live: [], hums: new Map(FLATS.map((f, i) => [f, hum(s, panner(ac, bus.sounds, doorAt(f, 2.3)), (i - 2) * 7)])), siren: siren(s, far), band: new Band(s, bus.music), radio: new Band(s, box), radioPan, motor: motor(s, motorPan), motorPan, room: room(s, bus.sounds), drone: drone(s, bus.music) };
+      r = { ac, s, m, bus, echo, live: [], hums: new Map(FLATS.map((f, i) => [f, hum(s, panner(ac, bus.sounds, doorAt(f, 2.3)), (i - 2) * 7)])), siren: siren(s, far), cue: s.gain(bus.music, 0), radio: new Band(s, box), radioPan, motor: motor(s, motorPan), motorPan, room: room(s, bus.sounds), drone: drone(s, bus.music) };
+      void cueFile?.then(async (f) => { if (f) { cueBuf = await ac.decodeAudioData(f); music(); } }).catch((e: unknown) => console.warn('title cue:', e)); cueFile = null;
       void decodeVoices(ac); tick = setInterval(music, 90); nudge.add(music);
     }
-    if (r.ac.state !== 'running' && !paused()) void r.ac.resume();
+    if (r.ac.state !== 'running' && !paused()) r.ac.resume().catch(() => { /* Safari: not yet, the next click or key tries again */ });
   }
 
   /** runs on its own clock: the title must not stutter while models load */
   function music(): void {
     if (!r) return; const t = r.ac.currentTime, x = c.settings as { voices?: number; sounds?: number; music?: number };
     if (!paused()) { r.m.volume.gain.setTargetAtTime(Math.max(0, Math.min(1, c.settings.volume)), t, 0.03); for (const k of ['voices', 'sounds', 'music'] as const) r.bus[k].gain.setTargetAtTime(Math.max(0, Math.min(1, x[k] ?? 1)), t, 0.03); }
-    r.band.set(wantTitle && c.state.phase !== 'play' ? TITLE : null, t, 0.62, 0.25); if (r.ac.state === 'running') r.band.pump(t);
+    const want = wantTitle && c.state.phase !== 'play' && !!cueBuf;
+    if (want && !cueSrc) { cueSrc = r.ac.createBufferSource(); cueSrc.buffer = cueBuf; cueSrc.loop = true; cueSrc.loopStart = 0.25; cueSrc.loopEnd = 0.25 + CUE; cueSrc.connect(r.cue); cueSrc.start(t + 0.02, 0.25); r.cue.gain.cancelScheduledValues(t); r.cue.gain.setTargetAtTime(0.5, t, 0.05); }
+    else if (!want && cueSrc) { r.cue.gain.cancelScheduledValues(t); r.cue.gain.setTargetAtTime(0, t, 0.25); cueSrc.stop(t + 1.5); cueSrc = null; }
   }
 
   function impact(e: Events['impact']): void {
@@ -90,10 +94,15 @@ export function createAudio(): Module {
     play('hit', e.pos, 1 + power, { material: a === 'body' || b === 'body' ? (m === 'soft' ? 'soft' : m) : m, power }, { gain: 0.25 + 0.65 * power });
   }
 
-  function say(e: Events['subtitle'] & { voice?: Voice; pos?: Vec3; name?: string }): void {
-    const b = barks.get(e.who), known = b && c.state.time - b.at < 1.5 ? b : null, w: Voice = e.voice ?? (/profess/i.test(e.name ?? '') ? 'professor' : /dispatch/i.test(e.name ?? '') ? 'dispatcher' : e.who);
-    const view = c.npc.list().find((n) => n.id === e.who), at: Vec3 = e.pos ?? (e.who === 'hero' ? c.hero.head() : (known?.pos ?? view?.pos ?? doorAt('f14')));
-    const home = w === 'professor' ? 'f14' : e.who === 'hero' ? null : HOME[e.who as NpcId], outside = at[0] < ROOM.minX || at[0] > ROOM.maxX || at[2] < ROOM.minZ, k = known?.trigger ?? '', anger = known?.anger ?? 0.2;
+  /** Comedy may hold a line for seconds while the same mouth barks again: find the bark this line answers, not the latest one. */
+  function barkOf(who: string, truth: string, trigger?: string) {
+    if (who === 'hero') return null; const mine = [...barks.entries()].filter(([k, b]) => k.startsWith(`${who}|`) && c.state.time - b.at < 6).map(([, b]) => b).sort((a, b) => b.at - a.at);
+    return mine.find((b) => (trigger ? b.trigger === trigger : poolFor(who as NpcId, b.trigger).some((l) => l[0] === truth))) ?? null;
+  }
+  function say(e: Events['subtitle'] & { voice?: Voice; pos?: Vec3; name?: string; trigger?: string; anger?: number }): void {
+    const known = barkOf(e.who, e.truth, e.trigger), w: Voice = e.voice ?? (/profess/i.test(e.name ?? '') ? 'professor' : /dispatch/i.test(e.name ?? '') ? 'dispatcher' : e.who);
+    const view = c.npc.list().find((n) => n.id === e.who), at: Vec3 = e.pos ?? (e.who === 'hero' ? c.hero.head() : (view?.pos ? [view.pos[0], known?.pos[1] ?? 1.5, view.pos[2]] as Vec3 : known?.pos ?? doorAt('f14')));
+    const home = w === 'professor' ? 'f14' : e.who === 'hero' ? null : HOME[e.who as NpcId], outside = at[0] < ROOM.minX || at[0] > ROOM.maxX || at[2] < ROOM.minZ, k = e.trigger ?? known?.trigger ?? '', anger = e.anger ?? known?.anger ?? 0.2;
     const tone: Tone = e.who === 'hero' ? (`s${c.state.stage}` as Tone) : LOW.has(k) ? 'calm' : anger >= 0.72 || (YELL.has(k) && anger > 0.2) ? 'scream' : PLEAD.has(k) || view?.mood === 'pleading' ? 'plead' : anger >= 0.3 || /!\s*$/.test(e.truth) ? 'angry' : 'calm';
     const p: Vec3 = [at[0], Math.max(at[1], 1.2), at[2]], o = { muffled: w === 'professor' || (outside && !!home && c.world.doorOpen(home) < 0.15), gain: k.startsWith('whisper') ? 0.45 : 1 }, first = pick(w, tone, e.sec), d = voice(w, first, p, o);
     if (d && e.sec - d > 1.1) voice(w, pick(w, tone, e.sec - d - 0.3), p, { ...o, delay: d + 0.22 }); // long lines get a second breath
@@ -123,12 +132,12 @@ export function createAudio(): Module {
   return {
     name: 'audio',
     init(ctx) {
-      c = ctx; void fetchVoices(); const bus = c.bus, panel = PANEL.pos, hand = () => c.hero.chest().pos;
-      for (const k of ['pointerdown', 'pointerup', 'keydown', 'touchend'] as const) { addEventListener(k, unlock, { capture: true, passive: true }); off.push(() => removeEventListener(k, unlock, { capture: true })); }
+      c = ctx; void fetchVoices(); cueFile = fetch('audio/title.mp3').then((q) => (q.ok ? q.arrayBuffer() : null), () => null); const bus = c.bus, panel = PANEL.pos, hand = () => c.hero.chest().pos;
+      for (const k of ['pointerdown', 'pointerup', 'mousedown', 'click', 'keydown', 'touchend'] as const) { addEventListener(k, unlock, { capture: true, passive: true }); off.push(() => removeEventListener(k, unlock, { capture: true })); }
       off.push(
         bus.on('game:phase', (e) => {
           clearTimeout(sleep); if (!r) return;
-          if (e.phase === 'paused') { r.m.volume.gain.setTargetAtTime(0, r.ac.currentTime, 0.01); sleep = setTimeout(() => { if (r && paused()) void r.ac.suspend(); }, 70); } else if (r.ac.state !== 'running') void r.ac.resume();
+          if (e.phase === 'paused') { r.m.volume.gain.setTargetAtTime(0, r.ac.currentTime, 0.01); sleep = setTimeout(() => { if (r && paused()) void r.ac.suspend(); }, 70); } else if (r.ac.state !== 'running') r.ac.resume().catch(() => { /* Safari: not yet, the next click or key tries again */ });
         }),
         bus.on('hero:step', (e) => { play('step', e.pos, 9, { which: e.side === 'L' ? 0 : 1, power: Math.min(1, 0.35 + e.speed) }); play('cloth', c.hero.chest().pos, 1, { power: 0.5 }, { gain: 0.6 }); if (c.state.stage >= 2 && r && r.s.rnd() < 0.12) noise(r.s.rnd() < 0.5 ? 'grunt1' : 'grunt2', 4, 0.5); }),
         bus.on('hero:fall', (e) => { play('fall', e.pos, 9, { power: Math.min(1, e.speed / 3) }); noise(e.speed > 2 ? 'shout-fall' : 'shout-fall2', 1.5, 0.9); }), bus.on('hero:up', () => noise('grunt3', 2, 0.6)), bus.on('hero:bow', () => noise('laugh2', 3, 0.7, 0.15)),
@@ -143,7 +152,7 @@ export function createAudio(): Module {
         bus.on('breaker', (e) => (e.id === 'main' ? play('main', panel, 9) : play('breaker', panel, 7, { which: e.on ? 1 : 0 }))),
         bus.on('tape', (e) => (e.state === 'done' ? play('pat', hand(), 5) : play('rip', hand(), 6, { power: e.state === 'start' ? 1 : 0.2 }, { gain: 0.8 }))),
         bus.on('flat:power', (e) => play(e.on ? 'lightOn' : 'lightOff', doorAt(e.flat, 2.2), 3, {}, { gain: 0.5 })),
-        bus.on('npc:bark', (e) => barks.set(e.npc, { anger: e.anger, pos: e.pos, at: c.state.time, trigger: e.trigger })), bus.on('subtitle', say),
+        bus.on('npc:bark', (e) => barks.set(`${e.npc}|${e.trigger}`, { anger: e.anger, pos: e.pos, at: c.state.time, trigger: e.trigger })), bus.on('subtitle', say),
         bus.on('police', (e) => { if (e.state === 'cancelled' && police === 'call') play('hangUp', olga(), 6); if (e.state === 'call') ringAt = 0; if (e.state === 'coming') comingAt = c.state.time; police = e.state; }),
         bus.on('result', () => { for (const [i, d] of [0.6, 1.1, 1.6].entries()) play('stamp', null, 10, {}, { delay: d, gain: 0.7 + 0.1 * i }); }),
       );
@@ -155,10 +164,10 @@ export function createAudio(): Module {
       if (paused()) return;
       m.volume.gain.setTargetAtTime(Math.max(0, Math.min(1, c.settings.volume)), t, 0.03);
       if (l.positionX) { l.positionX.value = pos[0]; l.positionY.value = pos[1]; l.positionZ.value = pos[2]; l.forwardX.value = f[0]; l.forwardY.value = f[1]; l.forwardZ.value = f[2]; l.upX.value = u[0]; l.upY.value = u[1]; l.upZ.value = u[2]; } else { l.setPosition(...pos); l.setOrientation(...f, ...u); }
-      for (const [flat, h] of r.hums) h.level.gain.setTargetAtTime(playing ? 0.03 * Math.min(1.8, c.circuit.lamp(flat)) : 0, t, 0.03);
+      for (const [flat, h] of r.hums) h.level.gain.setTargetAtTime(playing ? 0.017 * Math.min(1.8, c.circuit.lamp(flat)) : 0, t, 0.03);
       const set = c.world.interactables.get('radio'), station = set && playing ? ((c.world as Partial<WorldX>).station ?? 0) : 0; if (set) place(r.radioPan, set.gripPoint());
-      const talking = speaking(t).some((x) => x.clip.m !== 'calm'); r.radio.set(STATIONS[station] ?? null, t, talking ? 0.25 : 0.55); r.radio.pump(t);
-      if (station === 3 && t > (quiet.get('lecture') ?? 0)) { const k = pick('professor', 'calm', 2.5); if (k && ready('professor')) quiet.set('lecture', t + start(ac, r.radio.level, 'professor', k, t + 0.05, 0.94) + 0.5); r.radio.level.gain.setTargetAtTime(0.9, t, 0.05); }
+      const talking = live.some((x) => x.who?.startsWith('say-') && x.prio >= 2 && x.end > t); r.radio.set(STATIONS[station] ?? null, t, talking ? 0.16 : 0.42); r.radio.pump(t);
+      if (station === 3 && t > (quiet.get('lecture') ?? 0)) { const k = pick('professor', 'calm', 2.5); if (k && ready('professor')) quiet.set('lecture', t + start(ac, r.radio.level, 'professor', k, t + 0.05, 0.94) + 0.5); r.radio.level.gain.setTargetAtTime(talking ? 0.3 : 0.8, t, 0.05); }
       const pol = c.world.interactables.get('polisher'); if (pol) place(r.motorPan, pol.gripPoint()); r.motor.level.gain.setTargetAtTime(playing && polish ? 0.3 : 0, t, polish ? 0.12 : 0.35);
       const x = (c.npc as Partial<NpcX>).tension, temper = playing ? Math.max(0, Math.min(1, Math.max(heat / 5, (x ?? 0) * 0.8))) : 0; r.drone.mood(temper, t); r.room.level.gain.setTargetAtTime(playing ? 0.05 : 0, t, 0.5);
       // half a minute from the far end of the district to the front door

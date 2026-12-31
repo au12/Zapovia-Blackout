@@ -45,7 +45,7 @@ it('ten minutes of shoves, thrown things, blackouts and falls', async () => {
   const count: Record<string, number> = {}; for (const l of s.log) { const k = l.k === 'npc:event' ? `ev ${l.e.npc} ${l.e.kind}` : l.k === 'police' ? `police ${l.e.state}` : l.k === 'npc:bark' ? 'barks' : l.k; count[k] = (count[k] ?? 0) + 1; }
   console.log(JSON.stringify({ msPerStep: +(wall / (MIN * 3600)).toFixed(2), slowestSim: +slow.toFixed(1), maxLoose, nan, longestOffFeet: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, +v.worst.toFixed(1)])), walkStall: +walkStall.toFixed(1), jamDoor: +jamDoor.toFixed(1), heroMax: +s.maxHero.toFixed(1), maxGrip: +maxGrip.toFixed(1), rescued: s.sim.stats().rescued, tasks: Object.fromEntries(w.minds.map((m) => [m.id, m.tasksRun])), count }, null, 1));
   if (process.env.SOAK_LOG) (await import('node:fs')).writeFileSync(process.env.SOAK_LOG, [...log, ...fast].join('\n') + JSON.stringify({ st: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.worst])), maxLoose, walkStall, jamDoor, heroMax: s.maxHero, brakes: n.brakes, resets: n.resets, held: maxGrip, p50, p99, ms: wall / (MIN * 3600), slow, count }, null, 1));
-  expect(s.errors).toEqual([]); expect(nan).toBe(0); expect(maxLoose).toBeLessThanOrEqual(2);
+  expect(n.seenResets).toBe(0); expect(s.errors).toEqual([]); expect(nan).toBe(0); expect(maxLoose).toBeLessThanOrEqual(2);
   for (const v of Object.values(st)) expect(v.worst).toBeLessThan(28);
   expect(walkStall).toBeLessThan(8); expect(jamDoor).toBeLessThan(7); expect(s.maxHero).toBeLessThan(7);
   s.dispose();

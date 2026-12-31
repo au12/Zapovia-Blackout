@@ -95,7 +95,7 @@ export class Player {
     for (const k of ['legL', 'legR'] as Key[]) this.press(k, false); this.step(Math.round((this.T.late + 0.2) * 60));
     return there();
   }
-  private miss() { const p = this.goal?.(), q = p && project(this.c, p); return q ? Math.hypot(q[0] - this.c.input.aim[0], q[1] - this.c.input.aim[1]) : 0; }
+  private miss() { const p = this.goal?.(), q = p && project(this.c, p); return q ? Math.hypot(q[0] - this.c.input.aim[0], q[1] - this.c.input.aim[1]) : p ? 1 : 0; }
   up() { let s = false; for (let n = 0; n < 24 && this.h.fallen; n++, s = !s) { const k: Key = s ? 'legR' : 'legL'; this.press(k, true); this.step(8 + Math.round(this.r() * 8)); this.press(k, false); this.step(10 + Math.round(this.r() * 14)); } }
   /** press a hand key the way this device does */
   tap(s: Side) { const k: Key = s === 'L' ? 'handL' : 'handR'; this.press(k, true); this.step(Math.round((0.06 + this.r() * 0.12) * 60)); this.press(k, false); this.step(1); }
