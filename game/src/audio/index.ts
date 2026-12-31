@@ -101,11 +101,11 @@ export function createAudio(): Module {
 
   function use(e: Events['prop:use']): void {
     const at = c.world.interactables.get(e.id)?.gripPoint() ?? c.hero.head();
-    if (e.id.startsWith('bell-')) { const f = e.id.slice(5) as FlatId; play('bell', doorAt(f), 6, { which: BELL[f] ?? 0 }, { who: e.id, gain: 0.7 }); }
-    else if (e.id.startsWith('bulb-')) play('bulb', doorAt(e.id.slice(5) as FlatId), 3);
+    if (TOY[e.id]) TOY[e.id]!(at);
+    else if (e.id.startsWith('bell-') && e.id.slice(5) in DOORS) { const f = e.id.slice(5) as FlatId; play('bell', doorAt(f), 6, { which: BELL[f] ?? 0 }, { who: e.id, gain: 0.7 }); }
+    else if (e.id.startsWith('bulb-') && e.id.slice(5) in DOORS) play('bulb', doorAt(e.id.slice(5) as FlatId), 3);
     else if (e.id === 'glass') play('pour', at, 4); else if (e.id === 'bucket') play('splash', at, 5); else if (e.id === 'sausage') play('munch', at, 4);
     else if (e.id === 'colander') play('hit', at, 5, { material: 'metal', power: 0.7 }); else if (e.id === 'radio') play('toggle', at, 3, { which: 1 }, { gain: 0.6 });
-    else TOY[e.id]?.(at);
   }
 
   const TOY: Record<string, (at: Vec3) => void> = {

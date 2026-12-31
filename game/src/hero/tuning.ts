@@ -12,7 +12,7 @@ export const TUNE = {
     /** seconds of lift for a full stride */
     strideTime: [0.4, 0.45, 0.5, 0.55],
     /** he shortens his steps this far before something solid, m, and marks time at `stop` */
-    brake: 0.85, stop: 0.45,
+    brake: 0.85, stop: 0.45, /** he stands no nearer the cabinet wall than this z */ wall: -1.65,
     /** a leg let go sooner than this is a stamp, not a step */
     minHold: 0.2,
     /** the other key pressed this soon before the foot lands is remembered, not punished */

@@ -31,7 +31,7 @@ export class Panel {
   /** 0..~3, how bright the test lamp is */
   glow = 0; probe: string | null = null;
   /** just opened: the hand that opened the cover must not close on what is behind it */
-  private fresh = 0;
+  private fresh = 0; private shell: BodyId[] = [];
   private tapeT = 0; private tapeAt: string | null = null; private cables: [Cable, () => Vec3, () => Vec3][] = []; private bridged = new Map<string, string>(); private studBody: BodyId; private holdT = new Map<string, number>(); private burst = new Map<string, number>();
 
   constructor(private readonly k: Kit, private readonly prop: (id: string) => { body: BodyId; def: PropDef } | undefined) {
@@ -45,6 +45,11 @@ export class Panel {
     this.cover('main', 'cover-main', '400 V cover', [0.53, PANEL.pos[1], FACE - 0.012], [0.135, 0.42, 0.006], -1, 2.7);
     for (const a of this.covers) for (const b of this.covers) if (a !== b) sim.collide(a.body, b.body, false);
     for (const [id, p] of Object.entries(LEVERS)) this.lever(id, p);
+    // the box itself: without sides and a bottom his arm slides in behind the door and stays there
+    const deep = (FACE - 0.006 - WALL) / 2, mid = WALL + deep;
+    for (const x of [-1, 1]) this.shell.push(sim.addStatic({ shape: { box: [0.01, h, deep] }, pos: [x * (w + 0.012), PANEL.pos[1], mid], tag: 'panel' }));
+    this.shell.push(sim.addStatic({ shape: { box: [w + 0.02, 0.006, deep] }, pos: [0, PANEL.pos[1] - h - 0.006, mid], tag: 'panel' }));
+    for (const b of this.shell) { for (const c of this.covers) sim.collide(c.body, b, false); for (const l of this.levers.values()) sim.collide(l.body, b, false); }
     const y = PANEL.pos[1] - h + 0.02, wire = (id: string, x: number, rest: Vec3, length: number, at: string | null, color: number) => this.end({ id, label: id === 'wire-n0' ? 'Main neutral' : `Neutral, flat ${id.slice(-2)}`, home: rest, rest, anchor: [x, y, WALL + 0.06], length, targets: [...FLAT_STUDS, ...MAIN_STUDS, 'stud-pipe'], first: at, color });
     wire('wire-n11', -0.42, [-0.29, 1.15, -2.175], 0.8, 'stud-n11', 0x2f5fa8); wire('wire-n12', -0.03, [-0.03, 1.09, -2.175], 1.15, null, 0x4f8fe0); wire('wire-n13', 0.1, [0.21, 1.12, -2.175], 0.8, 'stud-n13', 0x2f5fa8); wire('wire-n0', 0.4, [0.5, 1.0, -2.175], 0.8, 'stud-n0', 0x23406e);
     this.end({ id: 'lamp-clip', label: 'Test lamp clip', home: [STUDS['stud-pe']![0], 1.0, -2.175], rest: null, anchor: null, length: 4.5, targets: [...FLAT_STUDS, ...MAIN_STUDS, 'stud-pipe'], first: 'stud-pe', color: 0x202020 });
@@ -81,6 +86,7 @@ export class Panel {
     const e: End = { ...o, body, at: null, clamped: false, lock: 0, rope: 0, t: 0, barred: null, quiet: null, quietT: 0 };
     for (const c of this.covers) sim.collide(body, c.body, false);
     for (const l of this.levers.values()) sim.collide(body, l.body, false);
+    for (const b of this.shell) sim.collide(body, b, false);
     for (const x of this.ends.values()) sim.collide(body, x.body, false);
     this.ends.set(o.id, e); this.k.bind(body, () => shapeMesh(o.id, shape, o.color));
     const here = () => sim.pos(body);

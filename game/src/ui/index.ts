@@ -101,7 +101,7 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
     if (t.dataset.pick) { set(t.dataset.pick, t.dataset.v!); t.parentElement!.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === t))); return; }
     if (a === 'start') { view = 'title'; actions.start(); } else if (a === 'resume') actions.resume(); else if (a === 'restart') actions.restart();
     else if (a === 'brief' || a === 'how' || a === 'settings' || a === 'credits') go(a); else if (a === 'home') go('title');
-    else if (a === 'leave') { view = 'title'; c.state.phase = 'title'; c.bus.emit('game:phase', { phase: 'title' }); }
+    else if (a === 'leave') { view = 'title'; actions.restart(); /* everybody back to their places */ c.state.phase = 'title'; c.bus.emit('game:phase', { phase: 'title' }); }
     else if (a === 'device') { forced = dev().pointer === 'trackpad' ? 'mouse' : 'trackpad'; paint(); }
     else if (a === 'film') dispatchEvent(new Event('zapovia:film'));
     else if (a === 'report') { downloadReport(actions.report()); saved = 'Saved to your downloads.'; paint(); }
@@ -178,7 +178,7 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
       show(E.dot!, playing); E.dot!.style.transform = `translate(${(((c.input.aim[0] + 1) / 2) * w).toFixed(1)}px,${(((1 - c.input.aim[1]) / 2) * h).toFixed(1)}px)`;
       hands(w, h, playing);
       const goal = playing && j.highlight ? c.world.interactables.get(j.highlight) : null; if (goal) place(E.arrow!, goal.gripPoint(), w, h); else show(E.arrow!, false);
-      const say = playing ? coach.say : ''; show(E.coach!, !!say); if (say) { if (html(E.coach!, say)) for (const k of down) E.coach!.querySelectorAll(`[data-key="${k}"]`).forEach((x) => x.classList.add('on')); cls(E.coach!, 'good', coach.done); }
+      const say = playing && holdT < 0 ? coach.say : ''; show(E.coach!, !!say); if (say) { if (html(E.coach!, say)) for (const k of down) E.coach!.querySelectorAll(`[data-key="${k}"]`).forEach((x) => x.classList.add('on')); cls(E.coach!, 'good', coach.done); }
       show(E.phone!, c.state.cut === 'phone');
       const fell = playing && hero.fallen; show(E.up!, fell);
       if (fell) { const n = hero.rise?.done ?? 0, need = hero.rise?.need ?? 2; html(E.up!, `<b>Up</b>${Array.from({ length: need }, (_, i) => cap(i % 2 ? 'D' : 'A', i < n ? 'was' : i === n ? 'now' : '')).join('')}`); }

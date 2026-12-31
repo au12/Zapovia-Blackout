@@ -41,7 +41,7 @@ interface Actor {
 }
 const m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4(), chain = new THREE.Matrix4(), hm = new THREE.Matrix4(), dp = new THREE.Matrix4(), dc = new THREE.Matrix4(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), v = new THREE.Vector3(), w = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
 const clamp = THREE.MathUtils.clamp;
-const PICS = ['twill', 'wool', 'knit', 'terry', 'cord', 'pores', 'strands', 'floral', 'scarf', 'suit', 'suit_n', 'shoes', 'shoes_n', 'hair_dark', 'lashes', 'teeth', 'tongue', 'boots', 'dress', 'feltboots', 'feltboots_n', 'slip_t', 'slip_t_n', 'slip_o', 'slip_o_n'];
+const PICS = ['twill', 'wool', 'knit', 'terry', 'cord', 'pores', 'strands', 'floral', 'scarf', 'suit', 'suit_n', 'shoes', 'shoes_n', 'hair_dark', 'lashes', 'teeth', 'tongue', 'boots', 'dress', 'feltboots', 'feltboots_n', 'slip_t', 'slip_t_n', 'slip_o', 'slip_o_n', 'print'];
 
 export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (part: number) => void): Promise<Cast & { has: Set<ActorId> }> {
   const high = atLeast('high'), base = 'models/hi/', names = Object.values(MODEL), roots = new Map<string, THREE.Object3D>(), T = new Map<string, THREE.Texture>(), tl = new THREE.TextureLoader(), gl = new GLTFLoader();
@@ -66,7 +66,9 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
       case 'hair:dark': return hairMaterial(t_('hair_dark'), 0x8d7a68, false);
       case 'hair:roll': return plain(0x7d3a1c, 0.5);
       case 'suit': return new THREE.MeshStandardMaterial({ map: t_('suit'), normalMap: t_('suit_n'), color: 0x93897a, roughness: 0.93, vertexColors: true });
-      case 'jacket': return cloth(0x584030, 'twill', 13, 0.28, 0.93, { side: THREE.DoubleSide, sheen: 0.3, bump: 0.7 });
+      case 'jacket': return cloth(0x7a5a40, 'twill', 13, 0.3, 0.93, { side: THREE.DoubleSide, sheen: 0.25, bump: 0.45 });
+      case 'print': return new THREE.MeshStandardMaterial({ map: t_('print'), roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      case 'wire': return plain(0x2a6a8c, 0.45);
       case 'tie': return cloth(0x6b1a1e, 'twill', 12, 0.2, 0.6);
       case 'greatcoat': return cloth(0x59605a, 'wool', 9, 0.4, 0.98, { side: THREE.DoubleSide, sheen: 0.4, bump: 1 });
       case 'capcloth': return cloth(0x59605a, 'wool', 9, 0.35, 0.95, { sheen: 0.4 });
@@ -143,7 +145,7 @@ export async function createPeople(ctx: Ctx, scene: THREE.Scene, progress?: (par
       mat.name = kind; mats.push(mat); m.material = mat; m.name = kind; m.bind(skeleton, new THREE.Matrix4()); m.frustumCulled = true; m.boundingSphere = ball; m.castShadow = !/eyes|lashes|teeth|tongue|cards:|lens|gold|steel/.test(kind); m.receiveShadow = kind !== 'lens';
       const mo = s.morphs.get(i); m.updateMorphTargets(); if (mo) { m.morphTargetDictionary = Object.fromEntries(mo.names.map((n, k) => [n, k])); faces.push(m); }
       const less = s.lods.get(i); if (less) swap.push({ mesh: m, full: m.geometry, less });
-      const p = m.geometry.attributes.position!; let low = 1e9; for (let k = 0; k < p.count; k += 7) low = Math.min(low, p.getY(k)); if (id === 'hero' && (/^(tie|gold|red|bone)$/.test(kind) || (low > collar && kind !== 'skin'))) headParts.push(m);
+      const p = m.geometry.attributes.position!; let low = 1e9; for (let k = 0; k < p.count; k += 7) low = Math.min(low, p.getY(k)); if (id === 'hero' && (/^(tie|gold|red|bone|print)$/.test(kind) || (low > collar && kind !== 'skin'))) headParts.push(m);
     });
     const hand = (sd: 'l' | 'r'): Hand => {
       const b = bone(`hand_${sd}`), palm = new THREE.Vector3(sd === 'l' ? -1 : 1, 0, 0);

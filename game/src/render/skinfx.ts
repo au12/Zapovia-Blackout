@@ -21,28 +21,29 @@ const WRAP = chunk.lights_physical_pars_fragment.replace(/float dotNL = saturate
 
 export interface Eyes { /** yaw and pitch of each eye, rad, left then right */ gaze: { value: THREE.Vector2[] }; center: { value: THREE.Vector3 }; pupil: { value: number } }
 interface Shader { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }
-const hook = (m: THREE.Material, id: string, f: (s: Shader) => void) => { m.onBeforeCompile = f as never; m.customProgramCacheKey = () => `people:${id}`; return m; };
+/** `defs` go into the text, not into material.defines: a cloned material forgets those */
+const hook = (m: THREE.Material, id: string, f: (s: Shader) => void, defs = '') => { m.onBeforeCompile = ((s: Shader) => { f(s); s.fragmentShader = defs + s.fragmentShader; }) as never; m.customProgramCacheKey = () => `people:${id}`; return m; };
 
 export function skinMaterial(map: THREE.Texture, normalMap: THREE.Texture, pores: THREE.Texture, high: boolean): THREE.Material {
-  const m = new THREE.MeshPhysicalMaterial({ map, normalMap, roughness: 0.55, vertexColors: true, specularIntensity: 0.75, ior: 1.4 }); m.normalScale.setScalar(0.62); m.defines = { ...m.defines, FX_PORES: '', FX_THIN: 'vec3(.9,.16,.06)' };
+  const m = new THREE.MeshPhysicalMaterial({ map, normalMap, roughness: 0.55, vertexColors: true, specularIntensity: 0.75, ior: 1.4 }); m.normalScale.setScalar(0.62);
   return hook(m, 'skin', (s) => {
     s.uniforms.uPores = { value: pores }; s.uniforms.uPoreK = { value: high ? 0.55 : 0.35 }; s.uniforms.uThin = { value: 0.06 };
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uPores; uniform float uPoreK, uThin;').replace('#include <normal_fragment_maps>', NORMAL).replace('#include <lights_physical_pars_fragment>', WRAP);
-  });
+  }, '#define FX_PORES\n#define FX_THIN vec3(.9,.16,.06)\n');
 }
 export interface Cloth { color: number; rough: number; map?: THREE.Texture | null; weave: THREE.Texture; repeat: number; depth: number; bump?: number; sheen?: number; side?: THREE.Side }
 export function clothMaterial(o: Cloth): THREE.Material {
   const t = o.weave.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.setScalar(o.repeat); t.needsUpdate = true;
-  const m = new THREE.MeshPhysicalMaterial({ color: o.color, roughness: o.rough, map: o.map ?? null, normalMap: t, vertexColors: true, side: o.side ?? THREE.FrontSide }); m.normalScale.setScalar(o.bump ?? 0.8); m.defines = { ...m.defines, FX_WEAVE: '' };
+  const m = new THREE.MeshPhysicalMaterial({ color: o.color, roughness: o.rough, map: o.map ?? null, normalMap: t, vertexColors: true, side: o.side ?? THREE.FrontSide }); m.normalScale.setScalar(o.bump ?? 0.8);
   if (o.sheen) { m.sheen = o.sheen; m.sheenRoughness = 0.6; m.sheenColor.setHex(o.color).lerp(new THREE.Color(1, 1, 1), 0.2); }
-  return hook(m, 'cloth', (s) => { s.uniforms.uWeave = { value: o.depth }; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWeave;').replace('#include <normal_fragment_maps>', NORMAL); });
+  return hook(m, 'cloth', (s) => { s.uniforms.uWeave = { value: o.depth }; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWeave;').replace('#include <normal_fragment_maps>', NORMAL); }, '#define FX_WEAVE\n');
 }
 export function hairMaterial(map: THREE.Texture, color: number, cards: boolean): THREE.Material {
-  const m = new THREE.MeshPhysicalMaterial({ map, color, roughness: 0.5, alphaTest: cards ? 0.28 : 0.4, side: THREE.DoubleSide, vertexColors: true, specularIntensity: 0.6 }); m.alphaToCoverage = true; m.defines = { ...m.defines, FX_THIN: 'vec3(.5,.42,.34)' };
+  const m = new THREE.MeshPhysicalMaterial({ map, color, roughness: 0.5, alphaTest: cards ? 0.28 : 0.4, side: THREE.DoubleSide, vertexColors: true, specularIntensity: 0.6 }); m.alphaToCoverage = true;
   return hook(m, `hair${cards}`, (s) => { // both sides of a card take light as the head does; hair glows a little against the light
     s.uniforms.uThin = { value: 0.07 };
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThin;').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection; nonPerturbedNormal = normal;').replace('#include <lights_physical_pars_fragment>', WRAP).replace('#include <map_fragment>', `#include <map_fragment>\n${cards ? 'diffuseColor.a = clamp(diffuseColor.a * 1.25, 0., 1.);' : ''}`);
-  });
+  }, '#define FX_THIN vec3(.5,.42,.34)\n');
 }
 /** The whole eye is computed, so it stays sharp at any distance: veins, limbus, iris fibers, the lid's shadow and a wet clear coat. */
 export function eyeMaterial(iris: number, tired: number): { material: THREE.Material; eyes: Eyes } {

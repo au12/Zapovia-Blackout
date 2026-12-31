@@ -17,7 +17,7 @@ export const LENS = {
     panelBack: 1.3, panelSide: 1.95, panelUp: 2.1, panelNear: 1.0, panelFar: 1.7,
   },
   bodycam: {
-    halfDiagonal: 80 * D, /** in front of the breastbone, along the chest itself, so no pose puts it inside him */ forward: 0.25, clear: 0.21, up: 0.07, roll: 0.14, rollMax: 7 * D, follow: 9,
+    halfDiagonal: 80 * D, /** in front of the breastbone, along the chest itself, so no pose puts it inside him */ forward: 0.3, clear: 0.27, up: 0.07, roll: 0.14, rollMax: 7 * D, follow: 9,
     pitch: -32 * D, walkPitch: -42 * D, panelPitch: -9 * D, lookUp: 24 * D, lookDown: 44 * D, yawLimit: 60 * D,
   },
   turnRate: 2.0, deadZone: 0.35, walkDead: 0.08,

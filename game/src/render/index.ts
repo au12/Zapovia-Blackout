@@ -83,7 +83,7 @@ export async function createRender(canvas: HTMLCanvasElement): Promise<Module & 
   const rings = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 40), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); m.renderOrder = 50; m.visible = false; scene.add(m); return m; });
 
   const size = () => {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, l = LEVELS[level], dpr = Math.min(devicePixelRatio || 1, l.cap), k = auto ? Math.min(devicePixelRatio || 1, LADDER[auto.rung]!.scale) : dpr * l.scale;
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, l = LEVELS[level], dpr = Math.min(devicePixelRatio || 1, l.cap), k = auto ? Math.min(devicePixelRatio || 1, LADDER[auto.rung]!.scale) : Math.min(dpr, 1.5) * l.scale;
     renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); post.size(Math.round(w * k), Math.round(h * k), l.samples, level === 'high' ? 1 : 0.8, level); mirror.size(Math.round(w * k * 0.5), Math.round(h * k * 0.5)); camera.aspect = wide.aspect = w / h; if (c) setAspect(c, w / h);
   };
   const setLevel = (l: Level) => { if (l !== level || !lamp.shadow.map) { level = l; setTier(l); for (const s of [lamp, head]) { s.shadow.mapSize.setScalar(LEVELS[l].shadow); s.shadow.map?.depthTexture?.dispose(); s.shadow.map?.dispose(); s.shadow.map = null; } const k = 4096 / LEVELS[l].shadow; lamp.shadow.bias = -0.0002 - 0.0002 * k; lamp.shadow.normalBias = 0.012 + 0.008 * k; fresh = true; } size(); };

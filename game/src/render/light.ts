@@ -33,13 +33,14 @@ vec2 zAtlas(vec3 p, vec3 n){ vec2 t; vec3 a = abs(n);
   return t/vec2(${W}.,${H}.); }
 vec3 zNear(vec3 p, vec3 n, vec3 at, vec3 c, float r){ vec3 L = at-p; float d2 = dot(L,L), d = sqrt(d2); return c*max(dot(L,n)/max(d,1e-3)*.75+.25, 0.)/max(d2, r); }
 `;
+const done = new WeakSet<THREE.Material>();
 /** put the baked light into a material's shader. `shell`: it is one of the walls the atlas knows. `person`: thins out when in the way */
 export function lit(m: THREE.Material, shell = false, person = false): void {
-  const s = m as THREE.MeshStandardMaterial; if (!s.isMeshStandardMaterial || s.userData.lit) return; s.userData.lit = true;
+  const s = m as THREE.MeshStandardMaterial; if (!s.isMeshStandardMaterial || done.has(s)) return; done.add(s);
   const first = m.onBeforeCompile, key = m.customProgramCacheKey.call(m);
   m.onBeforeCompile = (sh, r) => {
     first.call(m, sh, r); Object.assign(sh.uniforms, uLight);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${BASE}`)
+    sh.fragmentShader = sh.fragmentShader.replace(/void main\(\) ?\{/, (w) => `${BASE}\n${w}`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
 { vec3 zp = zWorld(), zn = inverseTransformDirection(normal, viewMatrix), zg = inverseTransformDirection(nonPerturbedNormal, viewMatrix), e = zProbe(zp, zn); float zo = 1.;
   ${shell ? `bool in_ = zp.x > -3.52 && zp.x < 3.52 && zp.z > -2.32 && zp.z < (abs(zg.y) > .7 ? 2.5 : 2.32) && zp.y > -.02;

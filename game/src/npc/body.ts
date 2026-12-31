@@ -6,6 +6,7 @@
 import { AnimatedGetUp, enableWalking } from 'ragdom';
 import type { NpcId, Vec3 } from '../contract';
 import type { SimX } from '../sim';
+import { getUpClips } from '../sim/getup';
 import { GestureLayer } from './gestures';
 import { clamp, flat, wrap, yawTo, type Emotion, type Gesture } from './types';
 
@@ -56,7 +57,7 @@ export class NpcBody {
     this.arm(); this.read();
   }
   private arm(): void {
-    this.getUp = new AnimatedGetUp(this.char.world, this.char.core, { anim: this.walker.loco, handleFalls: true, seed: this.seed, params: { settleSpeed: 0.35, settleTime: 0.3, blockedWait: 0.6 }, condition: () => ({ consciousness: this.pinned || this.clearFor < 0.25 ? 0 : 1 }) });
+    this.getUp = new AnimatedGetUp(this.char.world, this.char.core, { clips: getUpClips(), anim: this.walker.loco, handleFalls: true, seed: this.seed, params: { settleSpeed: 0.35, settleTime: 0.3, blockedWait: 0.6 }, condition: () => ({ consciousness: this.pinned || this.clearFor < 0.25 ? 0 : 1 }) });
   }
 
   get mode(): 'walking' | 'physical' | 'down' | 'rising' {
