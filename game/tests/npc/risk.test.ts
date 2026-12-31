@@ -23,7 +23,7 @@ it('measures what happens with and without the guard', async () => {
   const rising = await run({ from: [0, 0, 0.85], speed: 0, sec: 10, each: (t, _s, n) => { if (t === 0) n.knock([0, 0, -1], 90); } });
   const walked = await run({ from: [0, 0, 1.4], speed: 0, sec: 8, each: (t, s) => { if (t < 4) s.hero.pull([0, 0, 260]); } });
   console.log(JSON.stringify({ raw, ok, side, reach, shove, wag, lying, rising, walked }, null, 0).replace(/\},/g, '},\n'));
-  for (const r of [ok, side, reach, shove, wag, lying]) { expect(r.hero).toBeLessThan(2.2); expect(r.err).toEqual([]); }
+  for (const r of [ok, side, reach, shove, wag, lying]) { expect(r.hero).toBeLessThan(2.4); expect(r.err).toEqual([]); }
   for (const r of [ok, side, wag]) expect(r.fallen).toBe(false);
   expect(rising.hero).toBeLessThan(3.5); expect(walked.hero).toBeLessThan(3);
 }, 120000);

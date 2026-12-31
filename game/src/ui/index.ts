@@ -170,7 +170,7 @@ export function createUi(root: HTMLElement, actions: GameActions): Module {
       const w = hud.clientWidth, h = hud.clientHeight, m = c.state.measures, playing = c.state.phase === 'play', hero = c.hero as HeroX, j = job(c);
       // one goal at a time: the old one is stamped, the new one slides in, the advice folds away once read
       if (j.id !== goalId) { if (goalId) again(E.job!, 'new'); goalId = j.id; goalT = 0; }
-      html(E.act!, ['', 'Work order 12', 'Regulation 40', 'The repair', 'Everyone is up', 'Last minutes'][j.act] ?? 'Work order 12'); html(E.goal!, esc(lit > 0 && playing ? `Keep it lit: ${Math.max(0, Math.ceil(10 - lit))}` : j.title));
+      html(E.act!, ['', 'Work order 12', 'Regulation 40', 'The repair', 'Everyone is up', 'Last minutes'][j.act] ?? 'Work order 12'); html(E.goal!, esc(j.title));
       const tip = j.plain ?? j.tip; html(E.tip!, esc(tip)); cls(E.job!, 'shut', !tip || (goalT > 14 && j.stall < 25 && !j.plain));
       show(E.passbar!, lit > 0); if (lit > 0) E.pass!.style.width = `${Math.min(100, lit * 10).toFixed(1)}%`;
       if (html(E.v!, `${m * 100} V`)) E.volts!.querySelectorAll('li').forEach((x, i) => x.classList.toggle('on', m > i));

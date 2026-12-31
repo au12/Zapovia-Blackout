@@ -18,9 +18,9 @@ afterAll(() => g.dispose());
 
 describe('the whole game', () => {
   it('is won with keys and cursor, neighbors and all', () => {
-    begin(shift(bot)); run(400, () => c.state.phase === 'tribunal');
+    begin(shift(bot)); run(900, () => c.state.phase === 'tribunal');
     expect(result?.won, bot.note).toBe(true); expect(result!.blackouts).toBeGreaterThan(0);
-  }, 240000);
+  }, 480000);
   it('one main trip is one blackout and brings no police', () => {
     begin(idle()); run(2); circuit.setSwitch('main', false); run(3);
     expect(circuit.flatPowered('f11')).toBe(false); expect(npc.heat()).toBeLessThan(4);

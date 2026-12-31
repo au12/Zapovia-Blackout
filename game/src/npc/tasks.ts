@@ -286,7 +286,7 @@ export function options(w: Town, m: Mind): Task[] {
   }); }
 
   /* Tikhon has grown to like the dark */
-  if (id === 'tikhon' && w.powered('f12') && act.id !== 'lit' && !w.thanking && w.sabotages < 2 && !(c.world as { letterGiven?: boolean }).letterGiven && w.t - w.litAt > 1.5 && m.fear < 40 && w.police === 'none' && (dir.crisis === null || dir.crisis.id === 'sneak') && dir.mercy < 0.8) {
+  if (id === 'tikhon' && w.powered('f12') && act.id !== 'lit' && !w.thanking && w.sabotages < ((c.world as { fuse?: { good: boolean } }).fuse?.good ? 1 : 2) && !(c.world as { letterGiven?: boolean }).letterGiven && w.t - w.litAt > 1.5 && m.fear < 40 && w.police === 'none' && (dir.crisis === null || dir.crisis.id === 'sneak') && dir.mercy < 0.8) {
     const watched = () => !hero.fallen && flat(hero.pelvis(), b.pos) < 1.7 && (flat(hero.pelvis(), b.pos) < 1 || lookedAt(w, b.pos));
     add({ id: 'sneak', mood: 'calm', score: 47, max: 20, end() { dir.endCrisis('sneak'); rest('sneak', 12); } }, function* () {
       dir.beginCrisis('sneak'); w.bark(id, 'sneak', 0, 6); w.pose(m, 'behind'); w.tell(id, 'sneak'); // hands behind his back, humming, looking everywhere but there

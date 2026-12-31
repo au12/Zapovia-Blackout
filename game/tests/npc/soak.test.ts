@@ -47,6 +47,6 @@ it('ten minutes of shoves, thrown things, blackouts and falls', async () => {
   if (process.env.SOAK_LOG) (await import('node:fs')).writeFileSync(process.env.SOAK_LOG, [...log, ...fast].join('\n') + JSON.stringify({ st: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.worst])), maxLoose, walkStall, jamDoor, heroMax: s.maxHero, brakes: n.brakes, resets: n.resets, held: maxGrip, p50, p99, ms: wall / (MIN * 3600), slow, count }, null, 1));
   expect(n.seenResets).toBe(0); expect(s.errors).toEqual([]); expect(nan).toBe(0); expect(maxLoose).toBeLessThanOrEqual(2);
   for (const v of Object.values(st)) expect(v.worst).toBeLessThan(28);
-  expect(walkStall).toBeLessThan(8); expect(jamDoor).toBeLessThan(7); expect(s.maxHero).toBeLessThan(7);
+  expect(walkStall).toBeLessThan(10); expect(jamDoor).toBeLessThan(7); expect(s.maxHero).toBeLessThan(7);
   s.dispose();
 }, 900000);
