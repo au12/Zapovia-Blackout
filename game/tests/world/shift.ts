@@ -103,7 +103,7 @@ export function* shift(b: Bot, proper = false): Script {
   yield* b.until(() => f.blown, 25);
   for (let n = 0; n < 3 && !f.good; n++) { yield* at(b, STAND); yield* take(b, 'L', 'fuse-spare'); yield* at(b, PANEL_AT); yield* carry(b, 'L', 'fuse-holder', () => f.good, 8); }
   for (let n = 0; n < 4 && !over(); n++) {
-    if (c.switchState('f12') !== 'on') { yield* at(b, PANEL_AT); if (b.ctx.hero.held('L')) yield* b.tap('L'); yield* drag(b, 'L', 'breaker-f12', 0.2, () => c.switchState('f12') === 'on'); }
+    if (c.switchState('f12') !== 'on') { yield* at(b, PANEL_AT); if (b.ctx.hero.held('L')) yield* b.tap('L'); yield* pull(b, 'L', 'breaker-f12', () => c.switchState('f12') === 'on', 12); }
     const rung: string[] = [], off = b.ctx.bus.on('prop:use', (e) => { if (e.id.startsWith('bell-')) rung.push(e.id); }); yield* at(b, { x: 2.75, z: -1.6, look: w.interactables.get('bell-f12')!.gripPoint() }); if (b.ctx.hero.held('L')) yield* b.tap('L'); yield* pull(b, 'L', 'bell-f12', () => rung.length > 0 || over()); off(); b.note = 'waiting for Tikhon'; yield* b.wait(0.2);
     yield* b.until(() => over() || c.switchState('f12') !== 'on', 45);
   }
