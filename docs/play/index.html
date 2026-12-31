@@ -3,15 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preload" href="./ui/fat.woff" as="font" type="font/woff" crossorigin>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2317120f'/%3E%3Ccircle cx='16' cy='18' r='9' fill='%23e6a723'/%3E%3Cpath d='M12 5h8v5h-8z' fill='%23f2dfb4'/%3E%3C/svg%3E">
 <title>Zapovia Blackout</title>
 <meta name="description" content="A physics comedy about a very confident electrician. One flat has no light. Yet.">
-<style>html,body{color:#e8e0cf;background:#14120f;height:100%;margin:0;font:16px/1.4 system-ui,sans-serif;overflow:hidden}#game{touch-action:none;width:100%;height:100%;display:block;position:fixed;inset:0}#ui{pointer-events:none;position:fixed;inset:0}#ui>*{pointer-events:auto}#boot{text-align:center;white-space:pre-wrap;background:#14120f;place-content:center;gap:12px;display:grid;position:fixed;inset:0}#boot progress{accent-color:#c89b3c;width:min(320px,70vw)}</style>
-  <script type="module" crossorigin src="./assets/index-BvNK9pBN.js"></script>
+<style>html,body{color:#e8e0cf;background:#14120f;height:100%;margin:0;font:16px/1.4 system-ui,sans-serif;overflow:hidden}#game{touch-action:none;width:100%;height:100%;display:block;position:fixed;inset:0}body.zb-poster #game{transform:translate(17vw)scale(1.06)}#ui{pointer-events:none;position:fixed;inset:0}#ui>*{pointer-events:auto}#boot{z-index:5;white-space:pre-wrap;background:#cf4125;position:fixed;inset:0}#boot[hidden]{display:none}#boot .film{width:100%;height:100%;display:block;position:absolute;inset:0}#boot.plain{text-align:center;background:#17120f;place-content:center;font-size:18px;display:grid}#boot:not(.plain) #boot-text{clip-path:inset(50%);width:1px;height:1px;position:absolute;overflow:hidden}</style>
+  <script type="module" crossorigin src="./assets/index-O09Gxc_A.js"></script>
 </head>
 <body>
 <canvas id="game" tabindex="0"></canvas>
 <div id="ui"></div>
-<div id="boot"><div id="boot-text">Sending for the electrician...</div><progress id="boot-bar" max="1" value="0"></progress></div>
+<div id="boot" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><div id="boot-text">Sending for the electrician...</div></div>
 <noscript>This game needs JavaScript.</noscript>
 </body>
 </html>
